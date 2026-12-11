@@ -1,65 +1,1017 @@
 import React, { useEffect, useMemo, useState } from 'react'
 import { createRoot } from 'react-dom/client'
-import { LayoutDashboard, FileUp, ClipboardList, CalendarDays, Mail, History, UserRound, Search, Bell, CheckCircle2, AlertTriangle, Clock3, ArrowUpRight, Sparkles, Menu, X, UploadCloud, FileText, Download, Save, RefreshCw, CircleHelp, ChevronRight } from 'lucide-react'
+import {
+  LayoutDashboard,
+  FolderInput,
+  FileUp,
+  CheckSquare,
+  ClipboardList,
+  Activity,
+  CalendarDays,
+  Mail,
+  UserRound,
+  History,
+  Settings as SettingsIcon,
+  Search,
+  Bell,
+  CheckCircle2,
+  AlertTriangle,
+  Clock3,
+  ArrowUpRight,
+  Sparkles,
+  Menu,
+  X,
+  UploadCloud,
+  FileText,
+  Download,
+  Save,
+  RefreshCw,
+  CircleHelp,
+  ChevronRight,
+  ShieldCheck,
+  Send,
+  Play,
+  Layers,
+  Trash2,
+  Plus,
+  Gauge,
+} from 'lucide-react'
 import './style.css'
 
 const API = import.meta.env.VITE_API_URL || 'http://localhost:8000'
 const nav = [
-  ['Overview', LayoutDashboard], ['Process notice', FileUp], ['Application tracker', ClipboardList], ['Reminders', CalendarDays], ['Email assistant', Mail], ['Automation history', History], ['Student profile', UserRound]
+  ['Dashboard', LayoutDashboard],
+  ['Placement Inbox', FolderInput],
+  ['Upload & Extraction', FileUp],
+  ['Eligibility Analysis', CheckSquare],
+  ['Application Tracker', ClipboardList],
+  ['Agent Activity & Trace', Activity],
+  ['Reminders & Calendar', CalendarDays],
+  ['Email Approval Center', Mail],
+  ['Student Profile & Memory', UserRound],
+  ['Automation History', History],
+  ['Settings & Integrations', SettingsIcon],
 ]
-async function request(path, options={}) {
-  const res = await fetch(`${API}${path}`, options)
-  if (!res.ok) { let msg = `Request failed (${res.status})`; try { const d=await res.json(); msg=d.detail?.message || d.detail || msg } catch {} throw new Error(typeof msg==='string'?msg:JSON.stringify(msg)) }
-  const type=res.headers.get('content-type')||''
+
+async function request(path, options = {}, apiToken = '') {
+  const headers = { ...(options.headers || {}) }
+  if (apiToken) headers['X-API-Key'] = apiToken
+  const res = await fetch(`${API}${path}`, { ...options, headers })
+  if (!res.ok) {
+    let msg = `Request failed (${res.status})`
+    try {
+      const d = await res.json()
+      msg = d.detail?.message || d.detail || msg
+    } catch {}
+    throw new Error(typeof msg === 'string' ? msg : JSON.stringify(msg))
+  }
+  const type = res.headers.get('content-type') || ''
   return type.includes('application/json') ? res.json() : res
 }
-function App(){
-  const [page,setPage]=useState('Overview'), [menu,setMenu]=useState(false), [loading,setLoading]=useState(false), [toast,setToast]=useState('')
-  const [dashboard,setDashboard]=useState(null), [opps,setOpps]=useState([]), [reminders,setReminders]=useState([]), [emails,setEmails]=useState([]), [history,setHistory]=useState([]), [profile,setProfile]=useState(null), [search,setSearch]=useState(''), [statusFilter,setStatusFilter]=useState('All')
-  const [notice,setNotice]=useState(''), [file,setFile]=useState(null), [result,setResult]=useState(null), [emailEdit,setEmailEdit]=useState(null)
-  const flash=(s)=>{setToast(s);setTimeout(()=>setToast(''),3500)}
-  const refresh=async()=>{try{const [d,o,r,e,h,p]=await Promise.all([request('/api/dashboard'),request('/api/opportunities'),request('/api/reminders'),request('/api/emails'),request('/api/history'),request('/api/profile')]);setDashboard(d);setOpps(o);setReminders(r);setEmails(e);setHistory(h);setProfile(p)}catch(e){flash(e.message)}}
-  useEffect(()=>{refresh()},[])
-  const process=async()=>{setLoading(true);setResult(null);try{let data;if(file){const fd=new FormData();fd.append('file',file);data=await request('/api/process/upload',{method:'POST',body:fd})}else{data=await request('/api/process/text',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({text:notice,source_name:'Pasted placement notice'})})}setResult(data);setPage('Process notice');await refresh();flash('Placement workflow completed.')}catch(e){flash(e.message)}finally{setLoading(false)}}
-  const saveProfile=async()=>{setLoading(true);try{const payload={...profile,technical_skills:toList(profile.technical_skills),preferred_roles:toList(profile.preferred_roles),preferred_locations:toList(profile.preferred_locations)};await request('/api/profile',{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload)});flash('Student profile saved.');await refresh()}catch(e){flash(e.message)}finally{setLoading(false)}}
-  const updateStatus=async(id,application_status)=>{try{await request(`/api/opportunities/${id}`,{method:'PATCH',headers:{'Content-Type':'application/json'},body:JSON.stringify({application_status})});await refresh();flash('Application status updated.')}catch(e){flash(e.message)}}
-  const editNotes=async(o)=>{const notes=window.prompt(`Notes for ${o.company} — ${o.role}`,o.notes||'');if(notes===null)return;try{await request(`/api/opportunities/${o.id}`,{method:'PATCH',headers:{'Content-Type':'application/json'},body:JSON.stringify({notes})});await refresh();flash('Tracker notes saved.')}catch(e){flash(e.message)}}
-  const completeReminder=async(id)=>{try{await request(`/api/reminders/${id}`,{method:'PATCH'});await refresh();flash('Reminder marked complete.')}catch(e){flash(e.message)}}
-  const saveEmail=async()=>{if(!emailEdit)return;try{await request(`/api/emails/${emailEdit.id}`,{method:'PATCH',headers:{'Content-Type':'application/json'},body:JSON.stringify(emailEdit)});setEmailEdit(null);await refresh();flash('Email draft saved. It has not been sent.')}catch(e){flash(e.message)}}
-  const filtered=useMemo(()=>opps.filter(o=>(!search||`${o.company} ${o.role}`.toLowerCase().includes(search.toLowerCase()))&&(statusFilter==='All'||o.application_status===statusFilter)),[opps,search,statusFilter])
-  const go=(p)=>{setPage(p);setMenu(false)}
-  return <div className="shell">
-    <aside className={`sidebar ${menu?'open':''}`}><div className="brand"><div className="brand-mark"><Sparkles size={20}/></div><div><b>PlacementPilot</b><small>CAREER OPERATIONS</small></div><button className="mobile-close" onClick={()=>setMenu(false)}><X/></button></div>
-      <div className="workspace"><span className="workspace-dot"/> Student workspace <ChevronRight size={14}/></div>
-      <div className="nav-label">WORKSPACE</div>{nav.map(([label,Icon])=><button key={label} className={`nav-item ${page===label?'active':''}`} onClick={()=>go(label)}><Icon size={18}/><span>{label}</span>{label==='Reminders'&&reminders.filter(r=>!r.completed).length>0&&<i>{reminders.filter(r=>!r.completed).length}</i>}</button>)}
-      <div className="sidebar-bottom"><div className="secure-card"><div className="secure-icon"><CheckCircle2 size={17}/></div><b>Your applications, organized.</b><p>Review every action before anything is sent externally.</p></div><div className="profile-mini"><div className="avatar">{profile?.degree?'S':'?'}</div><div><b>Student profile</b><small>{profile?.degree||'Not configured'}</small></div><button onClick={()=>go('Student profile')}><ArrowUpRight size={16}/></button></div></div>
-    </aside>
-    {menu&&<div className="scrim" onClick={()=>setMenu(false)}/>}
-    <main className="main"><header className="topbar"><button className="mobile-menu" onClick={()=>setMenu(true)}><Menu/></button><div className="crumb">Workspace <ChevronRight size={14}/> <b>{page}</b></div><div className="top-actions"><span className="system-status"><span/> System operational</span><button className="icon-button" onClick={()=>go('Reminders')} title="Reminders"><Bell size={18}/></button><div className="avatar">{profile?.degree?'S':'?'}</div></div></header>
-      <div className="content">
-        {page==='Overview'&&<><div className="page-heading"><div><div className="eyebrow">YOUR PLACEMENT COMMAND CENTER</div><h1>Good {new Date().getHours()<12?'morning':new Date().getHours()<17?'afternoon':'evening'}.</h1><p>Stay ahead of every opportunity, deadline and application.</p></div><button className="primary" onClick={()=>go('Process notice')}><FileUp size={17}/> Process a notice</button></div>
-          <div className="stats-grid"><Stat icon={ClipboardList} label="Total opportunities" value={dashboard?.total_opportunities??'—'} hint="Tracked in your workspace"/><Stat icon={CheckCircle2} label="Eligible opportunities" value={dashboard?.eligible_opportunities??'—'} hint="Matched to your profile" tone="green"/><Stat icon={Clock3} label="Upcoming deadlines" value={dashboard?.upcoming_deadlines??'—'} hint="Due in the next 7 days" tone="amber"/><Stat icon={Mail} label="Applications in progress" value={dashboard?.applications_submitted??'—'} hint="Applied through selected"/></div>
-          <div className="dashboard-grid"><section className="panel"><div className="panel-head"><div><h2>Upcoming deadlines</h2><p>Keep your next steps on schedule.</p></div><button className="text-button" onClick={()=>go('Reminders')}>View reminders <ArrowUpRight size={14}/></button></div>{dashboard?.next_deadlines?.length?dashboard.next_deadlines.map(o=><div className="deadline-row" key={o.id}><div className="date-tile"><b>{new Date(`${o.deadline}T00:00:00`).getDate()}</b><small>{new Date(`${o.deadline}T00:00:00`).toLocaleString('en',{month:'short'})}</small></div><div className="deadline-info"><b>{o.company}</b><span>{o.role}</span></div><span className="deadline-date">{o.deadline}</span></div>):<Empty icon={CalendarDays} title="No deadlines on your radar" body="Process a placement notice to create deadline reminders." action={()=>go('Process notice')}/>}</section>
-          <section className="panel"><div className="panel-head"><div><h2>Recent activity</h2><p>Latest automation runs.</p></div><button className="text-button" onClick={()=>go('Automation history')}>View history <ArrowUpRight size={14}/></button></div>{history.slice(0,4).length?history.slice(0,4).map(h=><div className="activity-row" key={h.id}><div className="activity-icon"><Sparkles size={16}/></div><div><b>{h.source_name}</b><span>{h.actions?.length||0} actions completed · {new Date(h.created_at).toLocaleString()}</span></div><span className="status-pill success">Completed</span></div>):<Empty icon={History} title="Your activity will appear here" body="Your completed workflows and actions will be recorded here."/>}</section></div>
-          <div className="tip-banner"><div className="tip-icon"><Sparkles size={20}/></div><div><b>Make your profile work for you</b><p>A complete student profile helps PlacementPilot make more accurate eligibility decisions.</p></div><button className="secondary" onClick={()=>go('Student profile')}>Complete profile <ArrowUpRight size={15}/></button></div>
-        </>}
-        {page==='Process notice'&&<><PageTitle eyebrow="DOCUMENT INTAKE" title="Process a placement notice" desc="Upload a notification or paste its contents. PlacementPilot handles the workflow from extraction to follow-up."/><div className="process-grid"><section className="panel intake-panel"><div className="panel-head"><div><h2>1. Add placement notification</h2><p>PDF, DOCX, TXT or pasted text · Max 10 MB</p></div><span className="step-tag">INPUT</span></div><label className="dropzone"><input type="file" accept=".pdf,.docx,.txt" onChange={e=>{setFile(e.target.files[0]);setNotice('')}}/><UploadCloud size={27}/><b>{file?file.name:'Drop your file here or browse'}</b><span>{file?`${(file.size/1024).toFixed(1)} KB · Ready to process`:'Choose a PDF, DOCX or TXT file'}</span></label><div className="or-divider"><span>OR PASTE NOTICE TEXT</span></div><textarea value={notice} onChange={e=>{setNotice(e.target.value);setFile(null)}} placeholder={'Company: Example Technologies\nJob Role: Graduate Engineer\nMinimum CGPA: 7.0\n...'} rows="10"/><div className="form-foot"><span><CircleHelp size={14}/> Only facts stated in the notice are extracted.</span><button className="primary" disabled={loading||(!file&&notice.trim().length<20)} onClick={process}>{loading?<RefreshCw className="spin" size={16}/>:<Sparkles size={16}/>} {loading?'Processing workflow…':'Run autopilot'}</button></div></section><section className="panel flow-panel"><div className="panel-head"><div><h2>2. What happens next</h2><p>A controlled, auditable workflow.</p></div></div><div className="flow-list">{[['01','Extract job details','Company, role, eligibility, skills and deadline.'],['02','Evaluate eligibility','Compare stated criteria with your saved profile.'],['03','Update application tracker','Create a record or update a matching opportunity.'],['04','Create deadline reminders','Generate in-app reminders and a downloadable calendar event.'],['05','Draft your application email','Prepare a personalized draft for your review.']].map(([n,t,d])=><div className="flow-step" key={n}><div>{n}</div><section><b>{t}</b><span>{d}</span></section></div>)}</div><div className="approval-note"><AlertTriangle size={17}/><span><b>You stay in control.</b> Emails are drafted only. No message is sent and no job application is submitted automatically.</span></div></section></div>
-          {result&&<section className="panel result-panel"><div className="result-title"><div><span className="eyebrow">AUTOMATION REPORT · RUN #{result.report.run_id}</span><h2>Workflow completed</h2></div><span className="status-pill success"><CheckCircle2 size={14}/> Completed</span></div><div className="result-stats"><div><b>{result.report.metrics.opportunities_extracted}</b><span>Extracted</span></div><div><b>{result.report.metrics.eligible}</b><span>Eligible</span></div><div><b>{result.report.metrics.needs_verification}</b><span>Verify</span></div><div><b>{result.report.metrics.reminders_generated}</b><span>Reminders</span></div><div><b>{result.report.metrics.emails_drafted}</b><span>Email drafts</span></div></div><div className="eligibility-box"><b>{result.opportunity.company} · {result.opportunity.role}</b><span className={`status-pill ${result.opportunity.eligibility_status==='Eligible'?'success':result.opportunity.eligibility_status==='Not eligible'?'danger':'warning'}`}>{result.opportunity.eligibility_status}</span>{result.opportunity.eligibility_reasons.map((r,i)=><p key={i}>• {r}</p>)}</div><div className="report-actions">{result.report.actions.map((a,i)=><div key={i}><CheckCircle2 size={15}/>{a}</div>)}</div><div className="report-foot"><span>Measured processing time: {result.report.processing_seconds}s</span><span>Estimated manual baseline: {result.report.manual_time_estimate_minutes} min · {result.report.estimate_note}</span></div></section>}
-        </>}
-        {page==='Application tracker'&&<><PageTitle eyebrow="OPPORTUNITY PIPELINE" title="Application tracker" desc="Every opportunity in one place. Update statuses as you move through the process."/><section className="panel"><div className="tracker-tools"><div className="searchbox"><Search size={17}/><input value={search} onChange={e=>setSearch(e.target.value)} placeholder="Search company or role"/></div><select value={statusFilter} onChange={e=>setStatusFilter(e.target.value)}><option>All</option>{['New','Eligible','Applied','Assessment Pending','Interview','Selected','Rejected','Deadline Missed'].map(x=><option key={x}>{x}</option>)}</select><button className="secondary" onClick={refresh}><RefreshCw size={15}/> Refresh</button></div><div className="table-wrap"><table><thead><tr><th>COMPANY / ROLE</th><th>ELIGIBILITY</th><th>DEADLINE</th><th>APPLICATION STATUS</th><th>NOTES</th><th>LINK</th></tr></thead><tbody>{filtered.map(o=><tr key={o.id}><td><b>{o.company}</b><span>{o.role}</span></td><td><span className={`status-pill ${o.eligibility_status==='Eligible'?'success':o.eligibility_status==='Not eligible'?'danger':'warning'}`}>{o.eligibility_status}</span></td><td>{o.deadline||'Not specified'}</td><td><select className="status-select" value={o.application_status} onChange={e=>updateStatus(o.id,e.target.value)}>{['New','Eligible','Applied','Assessment Pending','Interview','Selected','Rejected','Deadline Missed'].map(x=><option key={x}>{x}</option>)}</select></td><td><button className="text-button" onClick={()=>editNotes(o)}>Edit notes</button></td><td>{o.application_url?<a href={o.application_url} target="_blank" rel="noreferrer">Open <ArrowUpRight size={13}/></a>:'—'}</td></tr>)}</tbody></table>{!filtered.length&&<Empty icon={ClipboardList} title="No matching opportunities" body="Process a placement notice to add your first opportunity." action={()=>go('Process notice')}/>}</div></section></>}
-        {page==='Reminders'&&<><PageTitle eyebrow="DEADLINE MANAGEMENT" title="Reminders & calendar" desc="A clear view of upcoming application deadlines and the reminders generated for them."/><div className="reminder-banner"><CalendarDays size={20}/><div><b>Calendar events are yours to keep</b><p>Download an .ics event and import it into Google Calendar, Outlook or Apple Calendar.</p></div></div><section className="panel"><div className="panel-head"><div><h2>Generated reminders</h2><p>Reminder offsets: 7, 3 and 1 day before the deadline.</p></div><span className="count-label">{reminders.length} total</span></div>{reminders.length?reminders.map(r=><div className="reminder-row" key={r.id}><div className="reminder-symbol"><Bell size={17}/></div><div className="reminder-main"><b>{r.company} · {r.role}</b><span>{r.label}</span></div><div className="reminder-date">{r.remind_on}</div><span className={`status-pill ${r.completed?'success':'warning'}`}>{r.completed?'Completed':'Pending'}</span>{!r.completed&&<button className="secondary small" onClick={()=>completeReminder(r.id)}><CheckCircle2 size={14}/> Done</button>}<button className="secondary small" onClick={async()=>{try{const response=await fetch(`${API}/api/opportunities/${r.opportunity_id}/calendar`);if(!response.ok)throw new Error('Could not download calendar event');const blob=await response.blob();const url=URL.createObjectURL(blob);const a=document.createElement('a');a.href=url;a.download=`placement-${r.opportunity_id}.ics`;a.click();URL.revokeObjectURL(url)}catch(e){flash(e.message)}}}><Download size={14}/> .ics</button></div>):<Empty icon={CalendarDays} title="No reminders yet" body="A reminder is generated when a processed notice contains a confirmed deadline." action={()=>go('Process notice')}/>}</section></>}
-        {page==='Email assistant'&&<><PageTitle eyebrow="COMMUNICATION WORKSPACE" title="Email assistant" desc="Review, personalize and save application email drafts. Nothing is sent from this workspace."/>{emailEdit?<section className="panel editor-panel"><div className="panel-head"><div><h2>Edit application email</h2><p>Review every detail before using this draft.</p></div><button className="secondary" onClick={()=>setEmailEdit(null)}>Cancel</button></div><label>Subject<input value={emailEdit.subject} onChange={e=>setEmailEdit({...emailEdit,subject:e.target.value})}/></label><label>Message<textarea rows="13" value={emailEdit.body} onChange={e=>setEmailEdit({...emailEdit,body:e.target.value})}/></label><button className="primary" onClick={saveEmail}><Save size={16}/> Save draft</button></section>:emails.length?emails.map(e=><section className="panel email-card" key={e.id}><div className="email-card-head"><div className="mail-icon"><Mail size={18}/></div><div><b>{e.company} · {e.role}</b><span>Draft created {new Date(e.created_at).toLocaleString()}</span></div><span className="status-pill warning">Draft · Not sent</span></div><div className="email-subject"><small>SUBJECT</small><b>{e.subject}</b></div><pre>{e.body}</pre><div className="email-actions"><button className="secondary" onClick={()=>setEmailEdit(e)}><FileText size={15}/> Edit draft</button><button className="secondary" onClick={()=>{navigator.clipboard.writeText(`Subject: ${e.subject}\n\n${e.body}`);flash('Email copied to clipboard.')}}>Copy email</button></div></section>):<section className="panel"><Empty icon={Mail} title="No email drafts yet" body="Process a placement notice to generate a draft based on your student profile." action={()=>go('Process notice')}/></section>}</>}
-        {page==='Automation history'&&<><PageTitle eyebrow="AUDIT TRAIL" title="Automation history" desc="A transparent record of what PlacementPilot did, when it ran and what needs your attention."/><section className="panel"><div className="panel-head"><div><h2>Workflow runs</h2><p>Actions and failures are recorded for each run.</p></div><button className="secondary" onClick={refresh}><RefreshCw size={15}/> Refresh</button></div>{history.length?history.map(h=><div className="history-card" key={h.id}><div className="history-top"><div><b>Run #{h.id} · {h.source_name}</b><span>{new Date(h.created_at).toLocaleString()} · {h.duration_seconds}s</span></div><span className="status-pill success">{h.status}</span></div><div className="history-metrics">{h.actions.map((a,i)=><span key={i}><CheckCircle2 size={14}/>{a}</span>)}{h.failures.map((f,i)=><span className="failure" key={`f${i}`}><AlertTriangle size={14}/>{f}</span>)}</div></div>):<Empty icon={History} title="No automation runs recorded" body="Your workflow history will appear here after the first notice is processed." action={()=>go('Process notice')}/>}</section></>}
-        {page==='Student profile'&&profile&&<><PageTitle eyebrow="PERSONALIZATION" title="Student profile" desc="Your profile is used only to compare against the eligibility criteria found in placement notices."/><section className="panel profile-form"><div className="form-grid"><Field label="Degree" value={profile.degree} onChange={v=>setProfile({...profile,degree:v})} placeholder="e.g. B.Tech"/><Field label="Department" value={profile.department} onChange={v=>setProfile({...profile,department:v})} placeholder="e.g. Information Technology"/><Field label="Graduation year" value={profile.graduation_year??''} onChange={v=>setProfile({...profile,graduation_year:v?Number(v):null})} placeholder="2027" type="number"/><Field label="CGPA (out of 10)" value={profile.cgpa??''} onChange={v=>setProfile({...profile,cgpa:v===''?null:Number(v)})} placeholder="8.0" type="number"/><Field label="Technical skills" value={listToString(profile.technical_skills)} onChange={v=>setProfile({...profile,technical_skills:v})} placeholder="Python, Java, SQL, Linux"/><Field label="Preferred job roles" value={listToString(profile.preferred_roles)} onChange={v=>setProfile({...profile,preferred_roles:v})} placeholder="AppSec, Software Engineer"/><Field label="Preferred locations" value={listToString(profile.preferred_locations)} onChange={v=>setProfile({...profile,preferred_locations:v})} placeholder="Chennai, Bengaluru"/></div><div className="profile-note"><CircleHelp size={16}/> A missing job requirement or profile field results in “Needs verification”, not an assumed match.</div><button className="primary" disabled={loading} onClick={saveProfile}><Save size={16}/> Save student profile</button></section></>}
-      </div>
-    </main>
-    {toast&&<div className="toast"><AlertTriangle size={16}/>{toast}</div>}
-  </div>
-}
-function Stat({icon:Icon,label,value,hint,tone}){return <div className="stat-card"><div className={`stat-icon ${tone||''}`}><Icon size={18}/></div><span>{label}</span><b>{value}</b><small>{hint}</small></div>}
-function PageTitle({eyebrow,title,desc}){return <div className="page-heading compact"><div><div className="eyebrow">{eyebrow}</div><h1>{title}</h1><p>{desc}</p></div></div>}
-function Empty({icon:Icon,title,body,action}){return <div className="empty"><div><Icon size={22}/></div><b>{title}</b><p>{body}</p>{action&&<button className="text-button" onClick={action}>Get started <ArrowUpRight size={14}/></button>}</div>}
-function Field({label,value,onChange,placeholder,type='text'}){return <label>{label}<input type={type} value={value} placeholder={placeholder} onChange={e=>onChange(e.target.value)}/></label>}
-function listToString(v){return Array.isArray(v)?v.join(', '):v||''} function toList(v){return Array.isArray(v)?v:String(v||'').split(',').map(x=>x.trim()).filter(Boolean)}
 
-createRoot(document.getElementById('root')).render(<App/> )
+function downloadFromApi(path, filename, onError) {
+  fetch(`${API}${path}`)
+    .then((res) => {
+      if (!res.ok) throw new Error('Download failed')
+      return res.blob()
+    })
+    .then((blob) => {
+      const url = URL.createObjectURL(blob)
+      const a = document.createElement('a')
+      a.href = url
+      a.download = filename
+      a.click()
+      URL.revokeObjectURL(url)
+    })
+    .catch((e) => onError(e.message))
+}
+
+function App() {
+  const [page, setPage] = useState('Dashboard')
+  const [menu, setMenu] = useState(false)
+  const [loading, setLoading] = useState(false)
+  const [toast, setToast] = useState('')
+  const [apiToken, setApiToken] = useState(() => localStorage.getItem('pp_api_token') || '')
+  const [dashboard, setDashboard] = useState(null)
+  const [autopilot, setAutopilot] = useState(null)
+  const [sysSettings, setSysSettings] = useState(null)
+  const [baseline, setBaseline] = useState(null)
+  const [benchmark, setBenchmark] = useState(null)
+  const [opps, setOpps] = useState([])
+  const [selectedOppHistory, setSelectedOppHistory] = useState(null)
+  const [reminders, setReminders] = useState([])
+  const [emails, setEmails] = useState([])
+  const [memories, setMemories] = useState([])
+  const [history, setHistory] = useState([])
+  const [profile, setProfile] = useState(null)
+  const [search, setSearch] = useState('')
+  const [statusFilter, setStatusFilter] = useState('All')
+  const [notice, setNotice] = useState('')
+  const [file, setFile] = useState(null)
+  const [result, setResult] = useState(null)
+  const [emailEdit, setEmailEdit] = useState(null)
+  const [newMemory, setNewMemory] = useState({ memory_type: 'user_decision', key: '', value: '' })
+
+  const flash = (s) => {
+    setToast(s)
+    setTimeout(() => setToast(''), 4200)
+  }
+
+  const refresh = async () => {
+    try {
+      const [d, a, s, b, bm, o, r, e, m, h, p] = await Promise.all([
+        request('/api/dashboard', {}, apiToken),
+        request('/api/autopilot/status', {}, apiToken),
+        request('/api/settings', {}, apiToken),
+        request('/api/baseline', {}, apiToken),
+        request('/api/benchmark/latest', {}, apiToken),
+        request('/api/opportunities', {}, apiToken),
+        request('/api/reminders', {}, apiToken),
+        request('/api/emails', {}, apiToken),
+        request('/api/memory', {}, apiToken),
+        request('/api/history', {}, apiToken),
+        request('/api/profile', {}, apiToken),
+      ])
+      setDashboard(d)
+      setAutopilot(a)
+      setSysSettings(s)
+      setBaseline(b)
+      setBenchmark(bm)
+      setOpps(o)
+      setReminders(r)
+      setEmails(e)
+      setMemories(m)
+      setHistory(h)
+      setProfile(p)
+    } catch (err) {
+      flash(err.message)
+    }
+  }
+
+  useEffect(() => {
+    refresh()
+  }, [])
+
+  const processNotice = async () => {
+    setLoading(true)
+    setResult(null)
+    try {
+      let data
+      if (file) {
+        const fd = new FormData()
+        fd.append('file', file)
+        data = await request('/api/process/upload', { method: 'POST', body: fd }, apiToken)
+      } else {
+        data = await request(
+          '/api/process/text',
+          {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ text: notice, source_name: 'Pasted placement notice' }),
+          },
+          apiToken
+        )
+      }
+      setResult(data)
+      await refresh()
+      flash('Autopilot workflow completed.')
+    } catch (err) {
+      flash(err.message)
+    } finally {
+      setLoading(false)
+    }
+  }
+
+  const scanInbox = async () => {
+    setLoading(true)
+    try {
+      const res = await request('/api/autopilot/scan', { method: 'POST' }, apiToken)
+      await refresh()
+      flash(`Inbox scan: ${res.processed} processed, ${res.duplicates_skipped} duplicates skipped, ${res.failed} failed.`)
+    } catch (err) {
+      flash(err.message)
+    } finally {
+      setLoading(false)
+    }
+  }
+
+  const runDemoBatch = async () => {
+    setLoading(true)
+    try {
+      const res = await request('/api/autopilot/demo-batch', { method: 'POST' }, apiToken)
+      await refresh()
+      flash(`3-notice demo complete: ${res.processed} processed, ${res.duplicates_skipped} duplicate(s) skipped.`)
+    } catch (err) {
+      flash(err.message)
+    } finally {
+      setLoading(false)
+    }
+  }
+
+  const runBenchmark = async () => {
+    setLoading(true)
+    try {
+      const res = await request('/api/benchmark/run', { method: 'POST' }, apiToken)
+      setBenchmark({ available: true, ...res })
+      await refresh()
+      flash(`10-notice benchmark complete in ${res.measured_total_seconds}s.`)
+    } catch (err) {
+      flash(err.message)
+    } finally {
+      setLoading(false)
+    }
+  }
+
+  const saveProfile = async () => {
+    setLoading(true)
+    try {
+      const payload = {
+        ...profile,
+        active_backlogs: Number(profile.active_backlogs || 0),
+        technical_skills: toList(profile.technical_skills),
+        preferred_roles: toList(profile.preferred_roles),
+        preferred_locations: toList(profile.preferred_locations),
+      }
+      await request(
+        '/api/profile',
+        { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) },
+        apiToken
+      )
+      flash('Student profile & preferences saved to memory.')
+      await refresh()
+    } catch (err) {
+      flash(err.message)
+    } finally {
+      setLoading(false)
+    }
+  }
+
+  const addMemory = async () => {
+    if (!newMemory.key.trim() || !newMemory.value.trim()) return
+    try {
+      await request(
+        '/api/memory',
+        { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(newMemory) },
+        apiToken
+      )
+      setNewMemory({ memory_type: 'user_decision', key: '', value: '' })
+      await refresh()
+      flash('Memory record stored.')
+    } catch (err) {
+      flash(err.message)
+    }
+  }
+
+  const deleteMemory = async (id) => {
+    try {
+      await request(`/api/memory/${id}`, { method: 'DELETE' }, apiToken)
+      await refresh()
+      flash('Memory record deleted.')
+    } catch (err) {
+      flash(err.message)
+    }
+  }
+
+  const updateStatus = async (id, application_status) => {
+    try {
+      await request(
+        `/api/opportunities/${id}`,
+        { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ application_status }) },
+        apiToken
+      )
+      await refresh()
+      flash('Application status updated and CSV synced.')
+    } catch (err) {
+      flash(err.message)
+    }
+  }
+
+  const editNotes = async (o) => {
+    const notes = window.prompt(`Notes for ${o.company} — ${o.role}`, o.notes || '')
+    if (notes === null) return
+    try {
+      await request(
+        `/api/opportunities/${o.id}`,
+        { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ notes }) },
+        apiToken
+      )
+      await refresh()
+      flash('Tracker notes saved.')
+    } catch (err) {
+      flash(err.message)
+    }
+  }
+
+  const loadOppHistory = async (o) => {
+    try {
+      const events = await request(`/api/opportunities/${o.id}/history`, {}, apiToken)
+      setSelectedOppHistory({ company: o.company, role: o.role, events })
+    } catch (err) {
+      flash(err.message)
+    }
+  }
+
+  const completeReminder = async (id) => {
+    try {
+      await request(`/api/reminders/${id}`, { method: 'PATCH' }, apiToken)
+      await refresh()
+      flash('Reminder marked complete.')
+    } catch (err) {
+      flash(err.message)
+    }
+  }
+
+  const saveEmail = async () => {
+    if (!emailEdit) return
+    try {
+      await request(
+        `/api/emails/${emailEdit.id}`,
+        {
+          method: 'PATCH',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            recipient_email: emailEdit.recipient_email || '',
+            subject: emailEdit.subject,
+            body: emailEdit.body,
+          }),
+        },
+        apiToken
+      )
+      setEmailEdit(null)
+      await refresh()
+      flash('Draft updated. Previous approval (if any) was invalidated.')
+    } catch (err) {
+      flash(err.message)
+    }
+  }
+
+  const approveEmail = async (e) => {
+    try {
+      await request(`/api/emails/${e.id}/approve`, { method: 'POST' }, apiToken)
+      await refresh()
+      flash(`Draft #${e.id} v${e.version} approved.`)
+    } catch (err) {
+      flash(err.message)
+    }
+  }
+
+  const dispatchEmail = async (e) => {
+    if (!window.confirm(`Dispatch approved email #${e.id} v${e.version} (${sysSettings?.smtp_configured ? 'SMTP send' : 'Export .eml'})?`)) return
+    setLoading(true)
+    try {
+      const res = await request(`/api/emails/${e.id}/send`, { method: 'POST' }, apiToken)
+      await refresh()
+      flash(res.delivery_status === 'SENT' ? `Sent via SMTP to ${res.recipient}.` : `Exported .eml file (not sent externally).`)
+    } catch (err) {
+      flash(err.message)
+    } finally {
+      setLoading(false)
+    }
+  }
+
+  const saveBaseline = async () => {
+    if (!baseline) return
+    setLoading(true)
+    try {
+      const updated = await request(
+        '/api/baseline',
+        { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(baseline) },
+        apiToken
+      )
+      setBaseline(updated)
+      await refresh()
+      flash('Manual baseline timings saved.')
+    } catch (err) {
+      flash(err.message)
+    } finally {
+      setLoading(false)
+    }
+  }
+
+  const filtered = useMemo(
+    () =>
+      opps.filter(
+        (o) =>
+          (!search || `${o.company} ${o.role}`.toLowerCase().includes(search.toLowerCase())) &&
+          (statusFilter === 'All' || o.application_status === statusFilter)
+      ),
+    [opps, search, statusFilter]
+  )
+
+  const go = (p) => {
+    setPage(p)
+    setMenu(false)
+  }
+  const vm = dashboard?.value_metrics || {}
+
+  return (
+    <div className="shell">
+      <aside className={`sidebar ${menu ? 'open' : ''}`}>
+        <div className="brand">
+          <div className="brand-mark">
+            <Sparkles size={20} />
+          </div>
+          <div>
+            <b>PlacementPilot</b>
+            <small>AUTONOMOUS AGENT</small>
+          </div>
+          <button className="mobile-close" onClick={() => setMenu(false)}>
+            <X />
+          </button>
+        </div>
+        <div className="workspace">
+          <span className="workspace-dot" /> {autopilot?.worker?.running ? 'Autopilot Running' : 'Autopilot Standby'}
+        </div>
+        <div className="nav-label">OPERATIONS</div>
+        <div className="nav-scroll">
+          {nav.map(([label, Icon]) => (
+            <button key={label} className={`nav-item ${page === label ? 'active' : ''}`} onClick={() => go(label)}>
+              <Icon size={17} />
+              <span>{label}</span>
+              {label === 'Placement Inbox' && (autopilot?.pending_inbox_files?.length || 0) > 0 && (
+                <i>{autopilot.pending_inbox_files.length}</i>
+              )}
+              {label === 'Reminders & Calendar' && reminders.filter((r) => !r.completed).length > 0 && (
+                <i>{reminders.filter((r) => !r.completed).length}</i>
+              )}
+              {label === 'Email Approval Center' && (dashboard?.pending_approvals || 0) > 0 && (
+                <i>{dashboard.pending_approvals}</i>
+              )}
+            </button>
+          ))}
+        </div>
+        <div className="sidebar-bottom">
+          <div className="secure-card">
+            <div className="secure-icon">
+              <ShieldCheck size={17} />
+            </div>
+            <b>Explicit approval boundary</b>
+            <p>Tools enforce risk tiers. External email dispatch requires version-bound approval.</p>
+          </div>
+        </div>
+      </aside>
+      {menu && <div className="scrim" onClick={() => setMenu(false)} />}
+      <main className="main">
+        <header className="topbar">
+          <button className="mobile-menu" onClick={() => setMenu(true)}>
+            <Menu />
+          </button>
+          <div className="crumb">
+            PlacementPilot <ChevronRight size={14} /> <b>{page}</b>
+          </div>
+          <div className="top-actions">
+            <span className="system-status">
+              <span /> Worker: {autopilot?.worker?.running ? 'Active' : 'Idle'} · Last scan:{' '}
+              {autopilot?.worker?.last_inbox_scan_at ? new Date(autopilot.worker.last_inbox_scan_at).toLocaleTimeString() : '—'}
+            </span>
+            <button className="icon-button" onClick={() => go('Reminders & Calendar')} title="Reminders">
+              <Bell size={18} />
+            </button>
+            <div className="avatar">{profile?.degree ? 'S' : '?'}</div>
+          </div>
+        </header>
+
+        <div className="content">
+          {page === 'Dashboard' && (
+            <>
+              <div className="page-heading">
+                <div>
+                  <div className="eyebrow">OBSERVE → UNDERSTAND → PLAN → ACT → VERIFY → REMEMBER → REPORT</div>
+                  <h1>Placement Autopilot Dashboard</h1>
+                  <p>Real execution metrics across background inbox runs, interactive intake, and human approvals.</p>
+                </div>
+                <div className="action-cluster">
+                  <button className="secondary" disabled={loading} onClick={runDemoBatch}>
+                    <Play size={15} /> Run 3-Notice Demo
+                  </button>
+                  <button className="secondary" disabled={loading} onClick={runBenchmark}>
+                    <Gauge size={15} /> Run 10-Notice Benchmark
+                  </button>
+                  <button className="primary" onClick={() => go('Upload & Extraction')}>
+                    <FileUp size={16} /> Process Notice
+                  </button>
+                </div>
+              </div>
+
+              <div className="stats-grid">
+                <Stat icon={ClipboardList} label="Total opportunities" value={dashboard?.total_opportunities ?? '—'} hint={`${vm.duplicates_prevented ?? 0} duplicate(s) prevented`} />
+                <Stat icon={CheckCircle2} label="Eligible / Verify / Ineligible" value={`${dashboard?.eligible_opportunities ?? 0} / ${dashboard?.needs_verification ?? 0} / ${dashboard?.not_eligible ?? 0}`} hint="Deterministic criteria checks" tone="green" />
+                <Stat icon={Clock3} label="Upcoming deadlines (7d)" value={dashboard?.upcoming_deadlines ?? '—'} hint={`${vm.calendar_events_created ?? 0} .ics event(s) written`} tone="amber" />
+                <Stat icon={Mail} label="Pending approvals / Applied" value={`${dashboard?.pending_approvals ?? 0} / ${dashboard?.applications_submitted ?? 0}`} hint={`${vm.emails_sent ?? 0} SMTP sent · ${vm.emails_exported ?? 0} .eml exported`} />
+              </div>
+
+              <section className="panel proof-panel">
+                <div className="panel-head">
+                  <div>
+                    <h2>Cumulative Measured Metrics vs. Manual Baseline</h2>
+                    <p>Measured runtime and artifacts produced by the coordinator (never fabricated).</p>
+                  </div>
+                  <div className="action-cluster">
+                    <button className="secondary small" onClick={() => downloadFromApi('/api/tracker/export.csv', 'placement_tracker.csv', flash)}>
+                      <Download size={14} /> CSV Tracker
+                    </button>
+                    <button className="secondary small" onClick={() => downloadFromApi('/api/calendar/feed.ics', 'placementpilot-deadlines.ics', flash)}>
+                      <CalendarDays size={14} /> Calendar Feed (.ics)
+                    </button>
+                  </div>
+                </div>
+                <div className="result-stats proof-stats">
+                  <div><b>{vm.completed_runs ?? 0}</b><span>Completed runs ({vm.autonomous_runs ?? 0} auto)</span></div>
+                  <div><b>{vm.files_moved ?? 0}</b><span>Inbox files archived</span></div>
+                  <div><b>{vm.reminders_scheduled ?? 0}</b><span>Reminders scheduled</span></div>
+                  <div><b>{vm.total_compute_seconds ?? 0}s</b><span>Measured total compute</span></div>
+                  <div><b>{vm.manual_reference_minutes ?? 0}m</b><span>Manual baseline ref*</span></div>
+                </div>
+                <div className="proof-foot">
+                  <span>*Manual baseline ({vm.manual_baseline?.total_minutes ?? 8} min/notice) is user-configurable in Settings & Integrations.</span>
+                  <span>Failed runs recorded: {vm.failed_runs ?? 0} · Avg notice runtime: {vm.avg_processing_seconds ?? 0}s</span>
+                </div>
+              </section>
+
+              <div className="dashboard-grid">
+                <section className="panel">
+                  <div className="panel-head">
+                    <div><h2>Upcoming deadlines</h2><p>Canonical deadlines sorted chronologically.</p></div>
+                    <button className="text-button" onClick={() => go('Reminders & Calendar')}>Reminders <ArrowUpRight size={14} /></button>
+                  </div>
+                  {dashboard?.next_deadlines?.length ? (
+                    dashboard.next_deadlines.map((o) => (
+                      <div className="deadline-row" key={o.id}>
+                        <div className="date-tile">
+                          <b>{new Date(`${o.deadline}T00:00:00`).getDate()}</b>
+                          <small>{new Date(`${o.deadline}T00:00:00`).toLocaleString('en', { month: 'short' })}</small>
+                        </div>
+                        <div className="deadline-info"><b>{o.company}</b><span>{o.role}</span></div>
+                        <span className="deadline-date">{o.deadline}</span>
+                      </div>
+                    ))
+                  ) : (
+                    <Empty icon={CalendarDays} title="No upcoming deadlines" body="Process a notice or run the benchmark to populate deadlines." action={() => go('Placement Inbox')} />
+                  )}
+                </section>
+                <section className="panel">
+                  <div className="panel-head">
+                    <div><h2>Recent agent activity</h2><p>Live execution records from SQLite.</p></div>
+                    <button className="text-button" onClick={() => go('Agent Activity & Trace')}>Inspect trace <ArrowUpRight size={14} /></button>
+                  </div>
+                  {history.slice(0, 5).length ? (
+                    history.slice(0, 5).map((h) => (
+                      <div className="activity-row" key={h.id}>
+                        <div className="activity-icon"><Activity size={16} /></div>
+                        <div>
+                          <b>{h.source_name}</b>
+                          <span>{h.trigger} · {h.decision_summary || `${h.actions?.length || 0} actions`} · {h.duration_seconds}s</span>
+                        </div>
+                        <span className={`status-pill ${h.status === 'completed' ? 'success' : 'danger'}`}>{h.status}</span>
+                      </div>
+                    ))
+                  ) : (
+                    <Empty icon={History} title="No runs yet" body="Execution traces appear here after processing." />
+                  )}
+                </section>
+              </div>
+            </>
+          )}
+
+          {page === 'Placement Inbox' && (
+            <>
+              <PageTitle eyebrow="AUTONOMOUS BACKGROUND WATCHER" title="Placement Inbox" desc="Drop PDF, DOCX, TXT, or EML files into the watched folder for automatic claiming, routing, and archival." />
+              <section className="panel inbox-bar">
+                <div className="inbox-bar-main">
+                  <div className="mail-icon"><FolderInput size={18} /></div>
+                  <div>
+                    <b>Watched Inbox: <code>{autopilot?.inbox_dir || 'data/inbox'}</code></b>
+                    <span>
+                      Pending: {autopilot?.pending_inbox_files?.length || 0} · Archive: {autopilot?.archive_counts?.eligible || 0} eligible,{' '}
+                      {autopilot?.archive_counts?.needs_verification || 0} verify, {autopilot?.archive_counts?.not_eligible || 0} ineligible,{' '}
+                      {autopilot?.archive_counts?.duplicates || 0} duplicates, {autopilot?.archive_counts?.failed || 0} failed
+                    </span>
+                  </div>
+                </div>
+                <div className="action-cluster">
+                  <button className="secondary small" disabled={loading} onClick={scanInbox}><RefreshCw size={14} /> Scan Now</button>
+                  <button className="secondary small" disabled={loading} onClick={runDemoBatch}><Play size={14} /> 3-Notice Demo</button>
+                  <button className="primary small" disabled={loading} onClick={runBenchmark}><Gauge size={14} /> 10-Notice Benchmark</button>
+                </div>
+              </section>
+              <div className="dashboard-grid">
+                <section className="panel">
+                  <div className="panel-head"><div><h2>Pending Inbox Queue</h2><p>Files waiting for next scan cycle.</p></div></div>
+                  {autopilot?.pending_inbox_files?.length ? (
+                    autopilot.pending_inbox_files.map((fn) => <div className="deadline-row" key={fn}><b>{fn}</b></div>)
+                  ) : (
+                    <Empty icon={FolderInput} title="Inbox queue is clear" body="All dropped files have been processed and archived." />
+                  )}
+                </section>
+                <section className="panel">
+                  <div className="panel-head"><div><h2>Recent Notifications</h2><p>Dispatched to DB Notification table & outbox.jsonl.</p></div></div>
+                  {autopilot?.recent_notifications?.length ? (
+                    autopilot.recent_notifications.slice(0, 6).map((n, i) => (
+                      <div className="activity-row" key={n.id || i}>
+                        <div className="activity-icon"><Bell size={15} /></div>
+                        <div><b>{n.title}</b><span>{n.message}</span></div>
+                        <span className={`status-pill ${n.level === 'high' ? 'success' : n.level === 'low' ? 'danger' : 'warning'}`}>{n.level}</span>
+                      </div>
+                    ))
+                  ) : (
+                    <Empty icon={Bell} title="No notifications yet" body="Notifications appear when notices or due reminders are processed." />
+                  )}
+                </section>
+              </div>
+            </>
+          )}
+
+          {page === 'Upload & Extraction' && (
+            <>
+              <PageTitle eyebrow="INTERACTIVE INTAKE" title="Upload & Extraction" desc="Upload PDF, DOCX, TXT, or EML, or paste raw text. Untrusted content is validated and scanned." />
+              <div className="process-grid">
+                <section className="panel intake-panel">
+                  <div className="panel-head"><div><h2>Notice Input</h2><p>Magic-byte & size validated (max 10 MB)</p></div><span className="step-tag">UNTRUSTED INPUT</span></div>
+                  <label className="dropzone">
+                    <input type="file" accept=".pdf,.docx,.txt,.eml" onChange={(e) => { setFile(e.target.files[0]); setNotice('') }} />
+                    <UploadCloud size={27} />
+                    <b>{file ? file.name : 'Drop PDF, DOCX, TXT, or EML here'}</b>
+                    <span>{file ? `${(file.size / 1024).toFixed(1)} KB · Ready` : 'Click to browse'}</span>
+                  </label>
+                  <div className="or-divider"><span>OR PASTE NOTICE TEXT</span></div>
+                  <textarea value={notice} onChange={(e) => { setNotice(e.target.value); setFile(null) }} placeholder={'Company: Example Technologies\nJob Role: Graduate Engineer\nMinimum CGPA: 7.0\nBacklogs Allowed: 0\n...'} rows="9" />
+                  <div className="form-foot">
+                    <span><CircleHelp size={14} /> Contradictions, SSRF URLs & prompt injections are flagged.</span>
+                    <button className="primary" disabled={loading || (!file && notice.trim().length < 20)} onClick={processNotice}>
+                      {loading ? <RefreshCw className="spin" size={16} /> : <Sparkles size={16} />} {loading ? 'Executing…' : 'Run Autopilot'}
+                    </button>
+                  </div>
+                </section>
+                <section className="panel flow-panel">
+                  <div className="panel-head"><div><h2>Pipeline Stages</h2><p>Shared validated coordinator.</p></div></div>
+                  <div className="flow-list">
+                    {[
+                      ['01', 'Normalize & hash', 'Validate file magic bytes, extract text, compute SHA-256.'],
+                      ['02', 'Extract & sanitize', 'Parse fields + backlog rules + contradictions + SSRF check.'],
+                      ['03', 'Recall memory & evaluate', 'Deterministic eligibility + evidence completeness + skill gaps.'],
+                      ['04', 'Plan & execute tools', 'Typed ToolRegistry enforces permissions & logs executions.'],
+                      ['05', 'Approval boundary', 'Drafts stop at AWAITING_APPROVAL until you approve.'],
+                    ].map(([n, t, d]) => (
+                      <div className="flow-step" key={n}><div>{n}</div><section><b>{t}</b><span>{d}</span></section></div>
+                    ))}
+                  </div>
+                </section>
+              </div>
+              {result && (
+                <section className="panel result-panel">
+                  <div className="result-title">
+                    <div>
+                      <span className="eyebrow">RUN #{result.report.run_id} · PLANNER: {result.report.metrics.planner_mode}</span>
+                      <h2>{result.opportunity.company} — {result.opportunity.role}</h2>
+                    </div>
+                    <span className={`status-pill ${result.opportunity.eligibility_status === 'Eligible' ? 'success' : result.opportunity.eligibility_status === 'Not eligible' ? 'danger' : 'warning'}`}>{result.opportunity.eligibility_status}</span>
+                  </div>
+                  <div className="result-stats">
+                    <div><b>{result.opportunity.match_score}%</b><span>Match score</span></div>
+                    <div><b>{Math.round((result.opportunity.evidence_completeness || 0) * 100)}%</b><span>Evidence completeness</span></div>
+                    <div><b>{result.report.metrics.calendar_created || 0}</b><span>.ics written</span></div>
+                    <div><b>{result.report.metrics.reminders_generated}</b><span>Reminders</span></div>
+                    <div><b>{result.report.processing_seconds}s</b><span>Measured runtime</span></div>
+                  </div>
+                  {result.report.safety_flags?.length > 0 && (
+                    <div className="safety-banner"><ShieldCheck size={14} /> {result.report.safety_flags.join(' | ')}</div>
+                  )}
+                  <div className="report-actions">
+                    {result.report.actions.map((a, i) => <div key={i}><CheckCircle2 size={15} />{a}</div>)}
+                  </div>
+                </section>
+              )}
+            </>
+          )}
+
+          {page === 'Eligibility Analysis' && (
+            <>
+              <PageTitle eyebrow="DETERMINISTIC REASONING" title="Eligibility Analysis" desc="Explainable criteria breakdown, backlog checks, skill gaps, evidence completeness, and source snippets." />
+              {opps.length ? opps.map((o) => (
+                <section className="panel email-card" key={o.id}>
+                  <div className="email-card-head">
+                    <div><b>{o.company} · {o.role}</b><span>Match {o.match_score}% · Evidence completeness {Math.round((o.evidence_completeness || 0) * 100)}% · Route: {o.routed_bucket}</span></div>
+                    <span className={`status-pill ${o.eligibility_status === 'Eligible' ? 'success' : o.eligibility_status === 'Not eligible' ? 'danger' : 'warning'}`}>{o.eligibility_status}</span>
+                  </div>
+                  <div className="routing-grid" style={{ marginTop: 12 }}>
+                    <div className="routing-card"><b>Matched Criteria</b><span>{o.matched_criteria?.length ? o.matched_criteria.join(' | ') : 'None'}</span></div>
+                    <div className="routing-card"><b>Failed Criteria</b><span style={{ color: '#f18a9d' }}>{o.failed_criteria?.length ? o.failed_criteria.join(' | ') : 'None'}</span></div>
+                    <div className="routing-card"><b>Missing / Contradictory</b><span style={{ color: '#f0bd6b' }}>{(o.missing_criteria || []).concat(o.contradictions || []).join(' | ') || 'None'}</span></div>
+                    <div className="routing-card"><b>Skill Gaps</b><span>{o.skill_gaps?.length ? o.skill_gaps.join(', ') : 'All matched'}</span></div>
+                  </div>
+                  {o.source_references?.length > 0 && (
+                    <div className="proof-foot" style={{ marginTop: 10 }}>
+                      <span>Source evidence: {o.source_references.slice(0, 3).join(' · ')}</span>
+                    </div>
+                  )}
+                </section>
+              )) : <section className="panel"><Empty icon={CheckSquare} title="No analyses yet" body="Process a notice to inspect deterministic eligibility details." action={() => go('Upload & Extraction')} /></section>}
+            </>
+          )}
+
+          {page === 'Application Tracker' && (
+            <>
+              <PageTitle eyebrow="CANONICAL PIPELINE" title="Application Tracker" desc="SQLite canonical records synchronized to placement_tracker.csv." />
+              <section className="panel">
+                <div className="tracker-tools">
+                  <div className="searchbox"><Search size={17} /><input value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Search company or role" /></div>
+                  <select value={statusFilter} onChange={(e) => setStatusFilter(e.target.value)}>
+                    <option>All</option>
+                    {['New', 'Eligible', 'Applied', 'Assessment Pending', 'Interview', 'Selected', 'Rejected', 'Deadline Missed'].map((x) => <option key={x}>{x}</option>)}
+                  </select>
+                  <button className="secondary" onClick={() => downloadFromApi('/api/tracker/export.csv', 'placement_tracker.csv', flash)}><Download size={15} /> CSV</button>
+                  <button className="secondary" onClick={refresh}><RefreshCw size={15} /> Refresh</button>
+                </div>
+                <div className="table-wrap">
+                  <table>
+                    <thead><tr><th>COMPANY / ROLE</th><th>ELIGIBILITY</th><th>MATCH / GAPS</th><th>DEADLINE</th><th>STATUS</th><th>ACTIONS</th><th>LINK</th></tr></thead>
+                    <tbody>
+                      {filtered.map((o) => (
+                        <tr key={o.id}>
+                          <td><b>{o.company}</b><span>{o.role}</span></td>
+                          <td><span className={`status-pill ${o.eligibility_status === 'Eligible' ? 'success' : o.eligibility_status === 'Not eligible' ? 'danger' : 'warning'}`}>{o.eligibility_status}</span></td>
+                          <td><b>{o.match_score}%</b><span>{o.skill_gaps?.length ? `Missing: ${o.skill_gaps.join(', ')}` : 'Aligned'}</span></td>
+                          <td>{o.deadline || 'Unspecified'}</td>
+                          <td>
+                            <select className="status-select" value={o.application_status} onChange={(e) => updateStatus(o.id, e.target.value)}>
+                              {['New', 'Eligible', 'Applied', 'Assessment Pending', 'Interview', 'Selected', 'Rejected', 'Deadline Missed'].map((x) => <option key={x}>{x}</option>)}
+                            </select>
+                          </td>
+                          <td>
+                            <button className="text-button" onClick={() => editNotes(o)}>Notes</button> ·{' '}
+                            <button className="text-button" onClick={() => loadOppHistory(o)}>History</button>
+                          </td>
+                          <td>{o.application_url ? <a href={o.application_url} target="_blank" rel="noreferrer">Open <ArrowUpRight size={13} /></a> : '—'}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                  {!filtered.length && <Empty icon={ClipboardList} title="No matching opportunities" body="Process notices or run the demo batch." action={() => go('Placement Inbox')} />}
+                </div>
+              </section>
+              {selectedOppHistory && (
+                <section className="panel result-panel">
+                  <div className="panel-head">
+                    <div><h2>History: {selectedOppHistory.company} · {selectedOppHistory.role}</h2></div>
+                    <button className="secondary small" onClick={() => setSelectedOppHistory(null)}>Close</button>
+                  </div>
+                  {selectedOppHistory.events.map((ev) => (
+                    <div className="activity-row" key={ev.id}>
+                      <div className="activity-icon"><History size={15} /></div>
+                      <div><b>{ev.event_type}</b><span>{ev.details} · {new Date(ev.created_at).toLocaleString()}</span></div>
+                      <span className="status-pill success">{ev.actor}</span>
+                    </div>
+                  ))}
+                </section>
+              )}
+            </>
+          )}
+
+          {page === 'Agent Activity & Trace' && (
+            <>
+              <PageTitle eyebrow="EXECUTION INSPECTOR" title="Agent Activity & Execution Trace" desc="Inspect what the agent observed, understood, decided, planned, and executed via the ToolRegistry." />
+              {history.length ? history.map((h) => (
+                <section className="panel email-card" key={h.id}>
+                  <div className="email-card-head">
+                    <div><b>Run #{h.id} · {h.source_name}</b><span>{h.trigger} · Planner: {h.metrics?.planner_mode || 'n/a'} · {h.duration_seconds}s</span></div>
+                    <span className={`status-pill ${h.status === 'completed' ? 'success' : 'danger'}`}>{h.status}</span>
+                  </div>
+                  <div className="routing-grid" style={{ marginTop: 12 }}>
+                    <div className="routing-card"><b>1. Observed</b><span>{h.observed_summary || '—'}</span></div>
+                    <div className="routing-card"><b>2. Understood</b><span>{h.understood_summary || '—'}</span></div>
+                    <div className="routing-card"><b>3. Decided</b><span>{h.decision_summary || '—'}</span></div>
+                  </div>
+                  {h.routing_decisions?.length > 0 && (
+                    <div className="subblock">
+                      <h3>Routing Decisions</h3>
+                      <div className="routing-grid">
+                        {h.routing_decisions.map((rd, i) => (
+                          <div className="routing-card" key={i}><b>{rd.artifact}</b><span>To: {rd.recipient}</span><small>{rd.destination} · {rd.reason}</small></div>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+                  {h.tool_calls?.length > 0 && (
+                    <div className="subblock">
+                      <h3>Tool Executions</h3>
+                      <div className="tool-pills">
+                        {h.tool_calls.map((tc, i) => (
+                          <span key={i} className={`tool-pill ${tc.status}`}><Layers size={12} /> <b>{tc.tool}</b> [{tc.risk_tier}] ({tc.status}, {tc.duration_ms}ms)</span>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+                  {h.safety_flags?.length > 0 && <div className="safety-banner"><ShieldCheck size={14} /> {h.safety_flags.join(' | ')}</div>}
+                </section>
+              )) : <section className="panel"><Empty icon={Activity} title="No execution traces" body="Run a workflow to inspect full step-by-step traces." /></section>}
+            </>
+          )}
+
+          {page === 'Reminders & Calendar' && (
+            <>
+              <PageTitle eyebrow="DEADLINE MANAGEMENT" title="Reminders & Calendar" desc="Persistent reminders with retry tracking plus RFC 5545 .ics calendar generation." />
+              <div className="reminder-banner">
+                <CalendarDays size={20} />
+                <div><b>Combined Calendar Feed</b><p>Export all Eligible & Verify deadlines into Google Calendar, Outlook, or Apple Calendar.</p></div>
+                <button className="secondary small" onClick={() => downloadFromApi('/api/calendar/feed.ics', 'placementpilot-deadlines.ics', flash)}><Download size={14} /> Full Feed (.ics)</button>
+              </div>
+              <section className="panel">
+                <div className="panel-head"><div><h2>Scheduled Reminders</h2></div><span className="count-label">{reminders.length} total</span></div>
+                {reminders.length ? reminders.map((r) => (
+                  <div className="reminder-row" key={r.id}>
+                    <div className="reminder-symbol"><Bell size={17} /></div>
+                    <div className="reminder-main"><b>{r.company} · {r.role}</b><span>{r.label} {r.notified ? '· Notified' : ''} {r.retry_count ? `· Retries: ${r.retry_count}` : ''}</span></div>
+                    <div className="reminder-date">{r.remind_on}</div>
+                    <span className={`status-pill ${r.completed ? 'success' : 'warning'}`}>{r.completed ? 'Completed' : 'Pending'}</span>
+                    {!r.completed && <button className="secondary small" onClick={() => completeReminder(r.id)}><CheckCircle2 size={14} /> Done</button>}
+                    {r.deadline && <button className="secondary small" onClick={() => downloadFromApi(`/api/opportunities/${r.opportunity_id}/calendar`, `placement-${r.opportunity_id}.ics`, flash)}><Download size={14} /> .ics</button>}
+                  </div>
+                )) : <Empty icon={CalendarDays} title="No reminders" body="Process an Eligible or Verify notice with a deadline." />}
+              </section>
+            </>
+          )}
+
+          {page === 'Email Approval Center' && (
+            <>
+              <PageTitle eyebrow="HUMAN APPROVAL GATE" title="Email Approval Center" desc="State machine: AWAITING_APPROVAL → APPROVED → SENT (SMTP) or EXPORTED (.eml). Editing invalidates approval." />
+              {emailEdit ? (
+                <section className="panel editor-panel">
+                  <div className="panel-head"><div><h2>Edit Draft #{emailEdit.id} (v{emailEdit.version})</h2><p>Saving increments version and revokes any prior approval.</p></div><button className="secondary" onClick={() => setEmailEdit(null)}>Cancel</button></div>
+                  <label>Recipient email<input value={emailEdit.recipient_email || ''} onChange={(e) => setEmailEdit({ ...emailEdit, recipient_email: e.target.value })} /></label>
+                  <label>Subject<input value={emailEdit.subject} onChange={(e) => setEmailEdit({ ...emailEdit, subject: e.target.value })} /></label>
+                  <label>Message<textarea rows="12" value={emailEdit.body} onChange={(e) => setEmailEdit({ ...emailEdit, body: e.target.value })} /></label>
+                  <button className="primary" onClick={saveEmail}><Save size={16} /> Save New Version</button>
+                </section>
+              ) : emails.length ? emails.map((e) => (
+                <section className="panel email-card" key={e.id}>
+                  <div className="email-card-head">
+                    <div className="mail-icon"><Mail size={18} /></div>
+                    <div><b>{e.company} · {e.role}</b><span>To: {e.recipient_email || 'Add recruiter email'} · Draft #{e.id} v{e.version}</span></div>
+                    <span className={`status-pill ${e.delivery_status === 'SENT' ? 'success' : e.delivery_status === 'FAILED' ? 'danger' : e.delivery_status === 'APPROVED' || e.delivery_status === 'EXPORTED' ? 'success' : 'warning'}`}>{e.delivery_status}</span>
+                  </div>
+                  <div className="email-subject"><small>SUBJECT</small><b>{e.subject}</b></div>
+                  <pre>{e.body}</pre>
+                  {e.last_error && <div className="safety-banner"><AlertTriangle size={14} /> {e.last_error}</div>}
+                  <div className="email-actions">
+                    {!['SENT', 'EXPORTED'].includes(e.delivery_status) && <button className="secondary" onClick={() => setEmailEdit(e)}><FileText size={15} /> Edit</button>}
+                    {e.delivery_status === 'AWAITING_APPROVAL' && <button className="secondary" onClick={() => approveEmail(e)}><CheckCircle2 size={15} /> Approve v{e.version}</button>}
+                    {e.delivery_status === 'APPROVED' && (
+                      <button className="primary" disabled={loading} onClick={() => dispatchEmail(e)}>
+                        <Send size={15} /> {sysSettings?.smtp_configured ? 'Send via SMTP' : 'Export .eml (SMTP off)'}
+                      </button>
+                    )}
+                    {e.delivery_status === 'EXPORTED' && (
+                      <button className="secondary" onClick={() => downloadFromApi(`/api/emails/${e.id}/eml`, `draft-${e.id}.eml`, flash)}>
+                        <Download size={15} /> Download .eml
+                      </button>
+                    )}
+                  </div>
+                </section>
+              )) : <section className="panel"><Empty icon={Mail} title="No drafts awaiting review" body="Process Eligible or Verify notices to generate drafts." /></section>}
+            </>
+          )}
+
+          {page === 'Student Profile & Memory' && profile && (
+            <>
+              <PageTitle eyebrow="LONG-TERM MEMORY" title="Student Profile & Memory Store" desc="Manage your academic criteria, backlogs, skills, preferences, and inspectable MemoryRecords." />
+              <section className="panel profile-form" style={{ marginBottom: 18 }}>
+                <div className="form-grid">
+                  <Field label="Degree" value={profile.degree} onChange={(v) => setProfile({ ...profile, degree: v })} placeholder="B.Tech" />
+                  <Field label="Department" value={profile.department} onChange={(v) => setProfile({ ...profile, department: v })} placeholder="Information Technology" />
+                  <Field label="Graduation year" value={profile.graduation_year ?? ''} onChange={(v) => setProfile({ ...profile, graduation_year: v ? Number(v) : null })} placeholder="2027" type="number" />
+                  <Field label="CGPA (out of 10)" value={profile.cgpa ?? ''} onChange={(v) => setProfile({ ...profile, cgpa: v === '' ? null : Number(v) })} placeholder="8.0" type="number" />
+                  <Field label="Active backlogs" value={profile.active_backlogs ?? 0} onChange={(v) => setProfile({ ...profile, active_backlogs: v === '' ? 0 : Number(v) })} placeholder="0" type="number" />
+                  <Field label="Technical skills" value={listToString(profile.technical_skills)} onChange={(v) => setProfile({ ...profile, technical_skills: v })} placeholder="Python, Java, SQL, Linux" />
+                  <Field label="Preferred roles" value={listToString(profile.preferred_roles)} onChange={(v) => setProfile({ ...profile, preferred_roles: v })} placeholder="Software Engineer, AppSec" />
+                  <Field label="Preferred locations" value={listToString(profile.preferred_locations)} onChange={(v) => setProfile({ ...profile, preferred_locations: v })} placeholder="Chennai, Bengaluru" />
+                </div>
+                <button className="primary" disabled={loading} onClick={saveProfile}><Save size={16} /> Save Profile</button>
+              </section>
+
+              <section className="panel">
+                <div className="panel-head"><div><h2>Persistent Memory Records ({memories.length})</h2><p>Stored facts, company history, skill insights, and user decisions.</p></div></div>
+                <div className="tracker-tools">
+                  <select value={newMemory.memory_type} onChange={(e) => setNewMemory({ ...newMemory, memory_type: e.target.value })}>
+                    <option value="user_decision">user_decision</option>
+                    <option value="preference">preference</option>
+                    <option value="skill_insight">skill_insight</option>
+                  </select>
+                  <div className="searchbox"><input value={newMemory.key} onChange={(e) => setNewMemory({ ...newMemory, key: e.target.value })} placeholder="Memory key (e.g. target_company:northstar)" /></div>
+                  <div className="searchbox"><input value={newMemory.value} onChange={(e) => setNewMemory({ ...newMemory, value: e.target.value })} placeholder="Value / decision note" /></div>
+                  <button className="secondary" onClick={addMemory}><Plus size={15} /> Add Memory</button>
+                </div>
+                {memories.map((m) => (
+                  <div className="reminder-row" key={m.id}>
+                    <div className="reminder-main">
+                      <b>[{m.memory_type}] {m.key}</b>
+                      <span>{m.value} · Provenance: {m.provenance}</span>
+                    </div>
+                    <button className="secondary small" onClick={() => deleteMemory(m.id)}><Trash2 size={13} /></button>
+                  </div>
+                ))}
+              </section>
+            </>
+          )}
+
+          {page === 'Automation History' && (
+            <>
+              <PageTitle eyebrow="AUDIT LOG" title="Automation History" desc="Complete record of autonomous inbox scans, manual runs, retries, and failures." />
+              <section className="panel">
+                <div className="panel-head"><div><h2>Workflow Executions ({history.length})</h2></div><button className="secondary" onClick={refresh}><RefreshCw size={15} /> Refresh</button></div>
+                {history.length ? history.map((h) => (
+                  <div className="history-card" key={h.id}>
+                    <div className="history-top">
+                      <div><b>Run #{h.id} · {h.source_name}</b><span>{h.trigger} · {new Date(h.created_at).toLocaleString()} · {h.duration_seconds}s</span></div>
+                      <span className={`status-pill ${h.status === 'completed' ? 'success' : 'danger'}`}>{h.status}</span>
+                    </div>
+                    <div className="history-metrics">
+                      {h.actions.map((a, i) => <span key={i}><CheckCircle2 size={14} />{a}</span>)}
+                      {h.failures.map((f, i) => <span className="failure" key={`f${i}`}><AlertTriangle size={14} />{f}</span>)}
+                    </div>
+                  </div>
+                )) : <Empty icon={History} title="No history yet" body="Runs are logged automatically." />}
+              </section>
+            </>
+          )}
+
+          {page === 'Settings & Integrations' && (
+            <>
+              <PageTitle eyebrow="CONFIGURATION & BENCHMARK" title="Settings & Integrations" desc="Sanitized runtime status, manual baseline calibration, and 10-notice benchmark results." />
+              <div className="dashboard-grid" style={{ marginBottom: 16 }}>
+                <section className="panel">
+                  <div className="panel-head"><div><h2>Runtime & Integrations</h2><p>Secrets remain strictly on the backend.</p></div></div>
+                  <div className="routing-grid">
+                    <div className="routing-card"><b>LLM Mode</b><span>{sysSettings?.llm_provider} ({sysSettings?.active_model})</span></div>
+                    <div className="routing-card"><b>SMTP Outbound</b><span>{sysSettings?.smtp_configured ? 'Configured' : 'Off (.eml export mode)'}</span></div>
+                    <div className="routing-card"><b>IMAP Poller</b><span>{sysSettings?.imap_configured ? 'Configured (TLS)' : 'Off (Filesystem inbox active)'}</span></div>
+                    <div className="routing-card"><b>API Auth</b><span>{sysSettings?.auth_enabled ? 'Enabled' : 'Local demo mode'}</span></div>
+                  </div>
+                  <div className="editor-panel" style={{ marginTop: 14 }}>
+                    <label>Optional API Token (saved locally in browser if backend auth enabled)
+                      <input type="password" value={apiToken} onChange={(e) => { setApiToken(e.target.value); localStorage.setItem('pp_api_token', e.target.value) }} placeholder="X-API-Key token" />
+                    </label>
+                  </div>
+                </section>
+
+                <section className="panel">
+                  <div className="panel-head"><div><h2>Manual Baseline Calibration</h2><p>User-entered minutes per notice for before/after comparison.</p></div></div>
+                  {baseline && (
+                    <div className="form-grid">
+                      <Field label="Read (min)" type="number" value={baseline.read_minutes} onChange={(v) => setBaseline({ ...baseline, read_minutes: Number(v) })} />
+                      <Field label="Extract (min)" type="number" value={baseline.extract_minutes} onChange={(v) => setBaseline({ ...baseline, extract_minutes: Number(v) })} />
+                      <Field label="Eligibility (min)" type="number" value={baseline.eligibility_minutes} onChange={(v) => setBaseline({ ...baseline, eligibility_minutes: Number(v) })} />
+                      <Field label="Tracker (min)" type="number" value={baseline.tracker_minutes} onChange={(v) => setBaseline({ ...baseline, tracker_minutes: Number(v) })} />
+                      <Field label="Reminders (min)" type="number" value={baseline.reminder_minutes} onChange={(v) => setBaseline({ ...baseline, reminder_minutes: Number(v) })} />
+                      <Field label="Email draft (min)" type="number" value={baseline.email_minutes} onChange={(v) => setBaseline({ ...baseline, email_minutes: Number(v) })} />
+                    </div>
+                  )}
+                  <button className="primary" disabled={loading} onClick={saveBaseline}><Save size={15} /> Save Baseline</button>
+                </section>
+              </div>
+
+              <section className="panel">
+                <div className="panel-head">
+                  <div><h2>10-Notice Benchmark Report</h2><p>Deterministic repeatable test across Eligible, Verify, Ineligible, Duplicate, Malformed, Injection, and SSRF cases.</p></div>
+                  <button className="primary small" disabled={loading} onClick={runBenchmark}><Gauge size={14} /> Run 10-Notice Benchmark</button>
+                </div>
+                {benchmark?.available ? (
+                  <div className="result-stats">
+                    <div><b>{benchmark.processed_success}/{benchmark.total_staged}</b><span>Processed OK</span></div>
+                    <div><b>{benchmark.duplicates_skipped}</b><span>Duplicates skipped</span></div>
+                    <div><b>{benchmark.malformed_quarantined}</b><span>Malformed quarantined</span></div>
+                    <div><b>{benchmark.safety_flags_triggered}</b><span>Safety flags caught</span></div>
+                    <div><b>{benchmark.measured_total_seconds}s</b><span>Measured batch time</span></div>
+                  </div>
+                ) : (
+                  <Empty icon={Gauge} title="No benchmark report yet" body="Click Run 10-Notice Benchmark to generate benchmark_report.json." />
+                )}
+              </section>
+            </>
+          )}
+        </div>
+      </main>
+      {toast && <div className="toast"><AlertTriangle size={16} />{toast}</div>}
+    </div>
+  )
+}
+
+function Stat({ icon: Icon, label, value, hint, tone }) {
+  return <div className="stat-card"><div className={`stat-icon ${tone || ''}`}><Icon size={18} /></div><span>{label}</span><b>{value}</b><small>{hint}</small></div>
+}
+function PageTitle({ eyebrow, title, desc }) {
+  return <div className="page-heading compact"><div><div className="eyebrow">{eyebrow}</div><h1>{title}</h1><p>{desc}</p></div></div>
+}
+function Empty({ icon: Icon, title, body, action }) {
+  return <div className="empty"><div><Icon size={22} /></div><b>{title}</b><p>{body}</p>{action && <button className="text-button" onClick={action}>Get started <ArrowUpRight size={14} /></button>}</div>
+}
+function Field({ label, value, onChange, placeholder, type = 'text' }) {
+  return <label>{label}<input type={type} value={value} placeholder={placeholder} onChange={(e) => onChange(e.target.value)} /></label>
+}
+function listToString(v) {
+  return Array.isArray(v) ? v.join(', ') : v || ''
+}
+function toList(v) {
+  return Array.isArray(v) ? v : String(v || '').split(',').map((x) => x.trim()).filter(Boolean)
+}
+
+createRoot(document.getElementById('root')).render(<App />)
