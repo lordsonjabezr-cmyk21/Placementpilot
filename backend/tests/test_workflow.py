@@ -272,6 +272,16 @@ def test_api_auth_and_rate_limiting(raw_client, monkeypatch):
         assert raw_client.get(path).status_code == 401
     assert raw_client.put("/api/profile", json={"degree": "B.Tech"}).status_code == 401
 
+    # 1b. CORS allows local Vite fallback ports (e.g. 5174) and blocks arbitrary external origins
+    assert raw_client.options(
+        "/api/auth/register",
+        headers={"Origin": "http://localhost:5174", "Access-Control-Request-Method": "POST", "Access-Control-Request-Headers": "content-type"},
+    ).status_code == 200
+    assert raw_client.options(
+        "/api/auth/register",
+        headers={"Origin": "https://evil.example.com", "Access-Control-Request-Method": "POST", "Access-Control-Request-Headers": "content-type"},
+    ).status_code == 400
+
     # 2. Register, duplicate register rejection, wrong password rejection, login, and logout revocation
     assert raw_client.post("/api/auth/register", json={"name": "A", "email": "bad", "password": "password123"}).status_code == 422
     reg = raw_client.post(
