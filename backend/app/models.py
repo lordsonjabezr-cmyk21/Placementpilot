@@ -1,4 +1,4 @@
-from datetime import datetime, date
+from datetime import datetime, date, timezone
 from sqlalchemy import String, Text, Date, DateTime, Float, JSON, ForeignKey, UniqueConstraint
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 from .database import Base
@@ -36,7 +36,7 @@ class Opportunity(Base):
     application_status: Mapped[str] = mapped_column(String(40), default="New")
     notes: Mapped[str] = mapped_column(Text, default="")
     source_name: Mapped[str | None] = mapped_column(String(255), nullable=True)
-    created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=lambda: datetime.now(timezone.utc))
     reminders: Mapped[list["Reminder"]] = relationship(back_populates="opportunity", cascade="all, delete-orphan")
     email_drafts: Mapped[list["EmailDraft"]] = relationship(back_populates="opportunity", cascade="all, delete-orphan")
 
@@ -47,7 +47,7 @@ class Reminder(Base):
     remind_on: Mapped[date] = mapped_column(Date)
     label: Mapped[str] = mapped_column(String(200))
     completed: Mapped[bool] = mapped_column(default=False)
-    created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=lambda: datetime.now(timezone.utc))
     opportunity: Mapped[Opportunity] = relationship(back_populates="reminders")
 
 class EmailDraft(Base):
@@ -57,7 +57,7 @@ class EmailDraft(Base):
     subject: Mapped[str] = mapped_column(String(255))
     body: Mapped[str] = mapped_column(Text)
     approved: Mapped[bool] = mapped_column(default=False)
-    created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=lambda: datetime.now(timezone.utc))
     opportunity: Mapped[Opportunity] = relationship(back_populates="email_drafts")
 
 class WorkflowRun(Base):
@@ -69,4 +69,4 @@ class WorkflowRun(Base):
     failures: Mapped[list] = mapped_column(JSON, default=list)
     metrics: Mapped[dict] = mapped_column(JSON, default=dict)
     duration_seconds: Mapped[float] = mapped_column(Float, default=0)
-    created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=lambda: datetime.now(timezone.utc))
