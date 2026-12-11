@@ -1,0 +1,16 @@
+PLACEMENT NOTIFICATION
+Company: Legacy FinTech Corp
+Job Role: Mainframe Systems Trainee
+Job Description: Maintain enterprise banking batch workloads and COBOL/Java transaction pipelines.
+Eligibility:
+Degree: M.Tech
+Department: Mechanical Engineering
+Graduation Batch: 2025
+Minimum CGPA: 9.2
+Required Skills: Java, SQL
+Salary: 6 LPA
+Job Location: Pune
+Application Deadline: 25-12-2026
+Application Link: https://example.com/careers/mainframe-trainee
+Recruiter Email: hr@legacyfintech.example.com
+Required Documents: Resume, Transcript

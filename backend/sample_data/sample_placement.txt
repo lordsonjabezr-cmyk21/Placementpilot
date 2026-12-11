@@ -12,4 +12,5 @@ Salary: 8 LPA
 Job Location: Chennai
 Application Deadline: 20-12-2026
 Application Link: https://example.com/careers/graduate-engineer
+Recruiter Email: careers@northstar.example.com
 Required Documents: Resume, Transcript

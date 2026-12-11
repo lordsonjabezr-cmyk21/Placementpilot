@@ -1,0 +1,13 @@
+PLACEMENT NOTIFICATION
+Company: Apex Cloud Systems
+Job Role: Cloud Security Analyst
+Job Description: Monitor cloud infrastructure, assist in incident triage, and automate security posture checks across AWS and Linux environments.
+Eligibility:
+Graduation Batch: 2027
+Required Skills: Python, AWS, Linux, Docker, Kubernetes
+Salary: 9.5 LPA
+Job Location: Bengaluru
+Application Deadline: 28-12-2026
+Application Link: https://example.com/careers/cloud-security-analyst
+Recruiter Email: campus-hiring@apexcloud.example.com
+Required Documents: Resume, Cover Letter
