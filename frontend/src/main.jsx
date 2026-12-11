@@ -503,6 +503,25 @@ function App() {
               <section className="panel proof-panel">
                 <div className="panel-head">
                   <div>
+                    <h2>Background Worker & Queue</h2>
+                    <p>Real-time autonomous daemon status, scan metrics, and pending work.</p>
+                  </div>
+                  <span className={`status-pill ${autopilot?.worker?.running ? 'success' : 'warning'}`}>
+                    {autopilot?.worker?.running ? 'Worker Active' : 'Worker Standby'}
+                  </span>
+                </div>
+                <div className="result-stats proof-stats worker-stats">
+                  <div><b>{autopilot?.worker?.last_inbox_scan_at ? new Date(autopilot.worker.last_inbox_scan_at).toLocaleTimeString() : 'Never'}</b><span>Last scan</span></div>
+                  <div><b>{autopilot?.worker?.last_files_detected ?? 0}</b><span>Files detected</span></div>
+                  <div><b>{autopilot?.worker?.autonomous_processed_count ?? 0}</b><span>Processed OK</span></div>
+                  <div><b>{autopilot?.worker?.autonomous_failed_count ?? 0}</b><span>Failed files</span></div>
+                  <div><b>{(autopilot?.pending_inbox_files?.length ?? 0) + (dashboard?.pending_approvals ?? 0)}</b><span>Pending work</span></div>
+                </div>
+              </section>
+
+              <section className="panel proof-panel">
+                <div className="panel-head">
+                  <div>
                     <h2>Cumulative Measured Metrics vs. Manual Baseline</h2>
                     <p>Measured runtime and artifacts produced by the coordinator (never fabricated).</p>
                   </div>
@@ -676,6 +695,11 @@ function App() {
                   {result.report.safety_flags?.length > 0 && (
                     <div className="safety-banner"><ShieldCheck size={14} /> {result.report.safety_flags.join(' | ')}</div>
                   )}
+                  <div className="routing-grid" style={{ marginTop: 12 }}>
+                    <div className="routing-card"><b>Extracted Criteria</b><span>Batch: {result.opportunity.graduation_batch ?? '—'} · Min CGPA: {result.opportunity.minimum_cgpa ?? '—'} · Backlogs: {result.opportunity.backlog_restriction ?? '—'}</span></div>
+                    <div className="routing-card"><b>Routing & Contact</b><span>Recruiter: {result.opportunity.recruiter_email || 'Unspecified'} · Location: {result.opportunity.location || 'Unspecified'}</span></div>
+                    <div className="routing-card"><b>Contradictions</b><span>{result.opportunity.contradictions?.length ? result.opportunity.contradictions.join(' | ') : 'None detected'}</span></div>
+                  </div>
                   <div className="report-actions">
                     {result.report.actions.map((a, i) => <div key={i}><CheckCircle2 size={15} />{a}</div>)}
                   </div>
@@ -769,21 +793,38 @@ function App() {
 
           {page === 'Agent Activity & Trace' && (
             <>
-              <PageTitle eyebrow="EXECUTION INSPECTOR" title="Agent Activity & Execution Trace" desc="Inspect what the agent observed, understood, decided, planned, and executed via the ToolRegistry." />
-              {history.length ? history.map((h) => (
+              <PageTitle eyebrow="EXECUTION INSPECTOR" title="Agent Activity & Execution Trace" desc="Inspect observations, understanding, decisions, planned steps, tool results, failures, and approval gates." />
+              {history.length ? history.map((h) => {
+                const requiresApproval = (h.plan || []).some((p) => p.tool === 'prepare_email_draft' || p.tool === 'send_external_email')
+                return (
                 <section className="panel email-card" key={h.id}>
                   <div className="email-card-head">
                     <div><b>Run #{h.id} · {h.source_name}</b><span>{h.trigger} · Planner: {h.metrics?.planner_mode || 'n/a'} · {h.duration_seconds}s</span></div>
-                    <span className={`status-pill ${h.status === 'completed' ? 'success' : 'danger'}`}>{h.status}</span>
+                    <div className="action-cluster">
+                      <span className={`status-pill ${requiresApproval ? 'warning' : 'success'}`}>
+                        {requiresApproval ? 'Approval Required (Email)' : 'Autonomous Local Actions'}
+                      </span>
+                      <span className={`status-pill ${h.status === 'completed' ? 'success' : 'danger'}`}>{h.status}</span>
+                    </div>
                   </div>
                   <div className="routing-grid" style={{ marginTop: 12 }}>
                     <div className="routing-card"><b>1. Observed</b><span>{h.observed_summary || '—'}</span></div>
                     <div className="routing-card"><b>2. Understood</b><span>{h.understood_summary || '—'}</span></div>
                     <div className="routing-card"><b>3. Decided</b><span>{h.decision_summary || '—'}</span></div>
                   </div>
+                  {h.plan?.length > 0 && (
+                    <div className="subblock">
+                      <h3>4. Execution Plan ({h.plan.length} steps)</h3>
+                      <div className="tool-pills">
+                        {h.plan.map((st, i) => (
+                          <span key={i} className="tool-pill"><b>#{st.step} {st.tool}</b> [{st.risk_tier}] — {st.rationale}</span>
+                        ))}
+                      </div>
+                    </div>
+                  )}
                   {h.routing_decisions?.length > 0 && (
                     <div className="subblock">
-                      <h3>Routing Decisions</h3>
+                      <h3>5. Routing Decisions</h3>
                       <div className="routing-grid">
                         {h.routing_decisions.map((rd, i) => (
                           <div className="routing-card" key={i}><b>{rd.artifact}</b><span>To: {rd.recipient}</span><small>{rd.destination} · {rd.reason}</small></div>
@@ -793,17 +834,19 @@ function App() {
                   )}
                   {h.tool_calls?.length > 0 && (
                     <div className="subblock">
-                      <h3>Tool Executions</h3>
+                      <h3>6. Tool Invocations & Results</h3>
                       <div className="tool-pills">
                         {h.tool_calls.map((tc, i) => (
-                          <span key={i} className={`tool-pill ${tc.status}`}><Layers size={12} /> <b>{tc.tool}</b> [{tc.risk_tier}] ({tc.status}, {tc.duration_ms}ms)</span>
+                          <span key={i} className={`tool-pill ${tc.status}`}><Layers size={12} /> <b>{tc.tool}</b> [{tc.risk_tier}] · {tc.status} ({tc.duration_ms}ms) → {tc.summary}</span>
                         ))}
                       </div>
                     </div>
                   )}
+                  {h.failures?.length > 0 && <div className="safety-banner" style={{ borderColor: '#6d303c', background: '#371d25', color: '#f18a9d' }}><AlertTriangle size={14} /> Failures: {h.failures.join(' | ')}</div>}
                   {h.safety_flags?.length > 0 && <div className="safety-banner"><ShieldCheck size={14} /> {h.safety_flags.join(' | ')}</div>}
                 </section>
-              )) : <section className="panel"><Empty icon={Activity} title="No execution traces" body="Run a workflow to inspect full step-by-step traces." /></section>}
+                )
+              }) : <section className="panel"><Empty icon={Activity} title="No execution traces" body="Run a workflow to inspect full step-by-step traces." /></section>}
             </>
           )}
 
@@ -847,14 +890,19 @@ function App() {
                   <div className="email-card-head">
                     <div className="mail-icon"><Mail size={18} /></div>
                     <div><b>{e.company} · {e.role}</b><span>To: {e.recipient_email || 'Add recruiter email'} · Draft #{e.id} v{e.version}</span></div>
-                    <span className={`status-pill ${e.delivery_status === 'SENT' ? 'success' : e.delivery_status === 'FAILED' ? 'danger' : e.delivery_status === 'APPROVED' || e.delivery_status === 'EXPORTED' ? 'success' : 'warning'}`}>{e.delivery_status}</span>
+                    <span className={`status-pill state-${(e.delivery_status || 'AWAITING_APPROVAL').toLowerCase()}`}>{emailStateLabel(e.delivery_status)}</span>
                   </div>
                   <div className="email-subject"><small>SUBJECT</small><b>{e.subject}</b></div>
                   <pre>{e.body}</pre>
+                  {e.approvals?.length > 0 && (
+                    <div className="proof-foot" style={{ marginBottom: 10 }}>
+                      <span>Approval log: {e.approvals.map((a) => `v${a.draft_version} ${a.decision}${a.invalidated_at ? ' (revoked on edit)' : ''}`).join(' · ')}</span>
+                    </div>
+                  )}
                   {e.last_error && <div className="safety-banner"><AlertTriangle size={14} /> {e.last_error}</div>}
                   <div className="email-actions">
-                    {!['SENT', 'EXPORTED'].includes(e.delivery_status) && <button className="secondary" onClick={() => setEmailEdit(e)}><FileText size={15} /> Edit</button>}
-                    {e.delivery_status === 'AWAITING_APPROVAL' && <button className="secondary" onClick={() => approveEmail(e)}><CheckCircle2 size={15} /> Approve v{e.version}</button>}
+                    {!['SENT', 'EXPORTED', 'SENDING'].includes(e.delivery_status) && <button className="secondary" onClick={() => setEmailEdit(e)}><FileText size={15} /> Edit</button>}
+                    {['DRAFT', 'AWAITING_APPROVAL', 'FAILED'].includes(e.delivery_status) && <button className="secondary" onClick={() => approveEmail(e)}><CheckCircle2 size={15} /> {e.delivery_status === 'FAILED' ? `Re-approve v${e.version}` : `Approve v${e.version}`}</button>}
                     {e.delivery_status === 'APPROVED' && (
                       <button className="primary" disabled={loading} onClick={() => dispatchEmail(e)}>
                         <Send size={15} /> {sysSettings?.smtp_configured ? 'Send via SMTP' : 'Export .eml (SMTP off)'}
@@ -1009,6 +1057,17 @@ function Field({ label, value, onChange, placeholder, type = 'text' }) {
 }
 function listToString(v) {
   return Array.isArray(v) ? v.join(', ') : v || ''
+}
+function emailStateLabel(status) {
+  return {
+    DRAFT: 'Draft',
+    AWAITING_APPROVAL: 'Awaiting approval',
+    APPROVED: 'Approved',
+    SENDING: 'Sending…',
+    SENT: 'Sent (SMTP)',
+    FAILED: 'Failed',
+    EXPORTED: 'Exported (.eml)',
+  }[status] || status
 }
 function toList(v) {
   return Array.isArray(v) ? v : String(v || '').split(',').map((x) => x.trim()).filter(Boolean)

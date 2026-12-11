@@ -47,7 +47,7 @@ from .schemas import (
     ProcessTextIn,
     ProfileIn,
 )
-from .security import enforce_rate_limit, require_api_auth
+from .security import MAX_FILE_BYTES, enforce_rate_limit, require_api_auth, validate_email_address
 from .worker import SUPPORTED_EXTS, background_autopilot_loop, run_background_cycle, worker_state
 
 
@@ -204,7 +204,9 @@ async def process_text(payload: ProcessTextIn, db: Session = Depends(get_db)):
 
 @app.post("/api/process/upload", dependencies=[Depends(enforce_rate_limit), Depends(require_api_auth)])
 async def process_upload(file: UploadFile = File(...), db: Session = Depends(get_db)):
-    content = await file.read()
+    content = await file.read(MAX_FILE_BYTES + 1)
+    if len(content) > MAX_FILE_BYTES:
+        raise HTTPException(413, "File exceeds 10 MB limit.")
     try:
         text, _, mime_type = read_document_with_meta(file.filename or "upload.txt", content)
     except ExtractionError as e:
@@ -403,7 +405,14 @@ def update_email(draft_id: int, payload: EmailUpdateIn, db: Session = Depends(ge
     if e.delivery_status in ("SENT", "EXPORTED"):
         raise HTTPException(409, "Cannot edit an already dispatched/exported email.")
     if payload.recipient_email is not None:
-        e.recipient_email = payload.recipient_email.strip()[:255] or None
+        raw_recip = payload.recipient_email.strip()
+        if raw_recip:
+            valid_recip = validate_email_address(raw_recip)
+            if not valid_recip:
+                raise HTTPException(422, "Invalid recipient email address format.")
+            e.recipient_email = valid_recip[:255]
+        else:
+            e.recipient_email = None
     if payload.subject is not None:
         e.subject = payload.subject[:255]
     if payload.body is not None:

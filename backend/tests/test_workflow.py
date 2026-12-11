@@ -470,3 +470,37 @@ def test_due_reminder_and_overdue_deadline_sweeper(client):
 
     opps = {o["company"]: o for o in client.get("/api/opportunities").json()}
     assert opps["Northstar Technologies"]["application_status"] == "Deadline Missed"
+
+
+def test_hardening_oversized_upload_invalid_recipient_html_eml_and_contradictions(client):
+    client.put("/api/profile", json={"degree": "B.Tech", "department": "Information Technology", "graduation_year": 2027, "cgpa": 8.0})
+
+    # 1. Oversized upload > 10 MB -> 413
+    too_big = b"A" * (10 * 1024 * 1024 + 5)
+    res_big = client.post("/api/process/upload", files={"file": ("huge.txt", too_big, "text/plain")})
+    assert res_big.status_code == 413
+
+    # 2. HTML-only EML extraction
+    html_eml = (
+        b"Subject: Campus Drive\nFrom: placement@college.edu\nContent-Type: text/html\n\n"
+        b"<html><body><p>Company: HtmlCorp</p><p>Job Role: Backend Dev</p><p>Minimum CGPA: 7.0</p></body></html>"
+    )
+    extracted = read_document("drive.eml", html_eml)
+    assert "HtmlCorp" in extracted and "Backend Dev" in extracted
+
+    # 3. Contradictory requirements force Needs verification
+    contra_notice = NOTICE + "\nMinimum CGPA: 9.0"
+    contra_res = client.post("/api/process/text", json={"text": contra_notice, "source_name": "contra.txt"})
+    assert contra_res.status_code == 200
+    assert contra_res.json()["opportunity"]["eligibility_status"] == "Needs verification"
+    assert len(contra_res.json()["opportunity"]["contradictions"]) >= 1
+
+    # 4. Invalid recipient email rejected on draft edit -> 422
+    draft_id = contra_res.json()["email_draft"]["id"]
+    bad_edit = client.patch(f"/api/emails/{draft_id}", json={"recipient_email": "not-an-email\r\nBcc:evil@x.com"})
+    assert bad_edit.status_code == 422
+
+    # 5. API health verifies worker active during lifespan
+    health = client.get("/api/health").json()
+    assert health["status"] == "ok" and health["worker_running"] is True
+

@@ -161,6 +161,8 @@ class ToolRegistry:
                 return {**validated_out, "duration_ms": elapsed_ms, "risk_tier": spec.risk_tier}
             except Exception as exc:
                 last_exc = exc
+                if db is not None:
+                    db.rollback()
                 if attempt <= spec.max_retries:
                     await asyncio.sleep(0.05 * attempt)
                     continue

@@ -3,6 +3,7 @@ from datetime import date, datetime, timedelta, timezone
 from email.message import EmailMessage
 import hashlib
 import json
+import os
 from pathlib import Path
 import re
 import shutil
@@ -192,6 +193,7 @@ def write_ics_file(opportunity: Opportunity, data_dir: Path | None = None) -> st
 def sync_tracker_csv(db, data_dir: Path | None = None) -> str:
     dirs = ensure_data_dirs(data_dir)
     csv_path = dirs["tracker"] / "placement_tracker.csv"
+    tmp_path = dirs["tracker"] / f"placement_tracker.{os.getpid()}.tmp"
     rows = db.query(Opportunity).order_by(Opportunity.created_at.desc()).all()
     headers = [
         "ID",
@@ -211,7 +213,7 @@ def sync_tracker_csv(db, data_dir: Path | None = None) -> str:
         "Source",
         "Notes",
     ]
-    with csv_path.open("w", newline="", encoding="utf-8") as fh:
+    with tmp_path.open("w", newline="", encoding="utf-8") as fh:
         writer = csv.writer(fh)
         writer.writerow(headers)
         for o in rows:
@@ -235,6 +237,7 @@ def sync_tracker_csv(db, data_dir: Path | None = None) -> str:
                     o.notes or "",
                 ]
             )
+    os.replace(tmp_path, csv_path)
     return str(csv_path)
 
 

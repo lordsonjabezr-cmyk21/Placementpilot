@@ -16,9 +16,10 @@ All incoming placement notices (uploaded files, pasted text, inbox files, IMAP e
    - Editing a draft invalidates prior approvals and resets state to `AWAITING_APPROVAL`.
    - Duplicate dispatch (`SENT` / `EXPORTED`) is blocked.
    - Exporting `.eml` when SMTP is unconfigured never marks an opportunity `Applied`.
-3. **File & MIME Validation (`security.py`):**
-   - Size capped at 10 MB; rejects empty files.
+3. **File & MIME Validation (`security.py`, `main.py`):**
+   - Upload reads are bounded at `MAX_FILE_BYTES + 1` (10 MB) returning HTTP `413`; rejects empty files.
    - Verifies magic bytes and structure (`%PDF-` for PDF, `PK\x03\x04` + `word/document.xml` for DOCX, null-byte rejection for TXT/EML).
+   - `PATCH /api/emails/{id}` validates `recipient_email` via `validate_email_address` (HTTP `422` on malformed/header-injection strings).
 4. **SSRF & URL Sanitization (`security.py`):**
    - `sanitize_external_url` allows only `http://` and `https://` to public hosts; rejects `javascript:`, `file://`, `localhost`, `.local`, loopback, private, and link-local IPs.
 5. **Path Traversal Prevention (`automation.py`):**

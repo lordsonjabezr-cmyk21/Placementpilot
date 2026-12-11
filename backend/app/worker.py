@@ -23,7 +23,10 @@ worker_state: dict = {
     "started_at": None,
     "last_inbox_scan_at": None,
     "last_reminder_sweep_at": None,
+    "last_files_detected": 0,
     "autonomous_processed_count": 0,
+    "autonomous_failed_count": 0,
+    "autonomous_duplicates_count": 0,
     "last_error": None,
 }
 
@@ -99,6 +102,7 @@ async def scan_inbox_once(db: Session, data_dir: Path | None = None) -> dict:
     dirs = ensure_data_dirs(data_dir)
     inbox = dirs["inbox"]
     candidates = sorted(p for p in inbox.iterdir() if p.is_file() and p.suffix.lower() in SUPPORTED_EXTS)
+    worker_state["last_files_detected"] = len(candidates)
 
     processed = 0
     duplicates_skipped = 0
@@ -128,9 +132,11 @@ async def scan_inbox_once(db: Session, data_dir: Path | None = None) -> dict:
             )
             if outcome.get("duplicate_skipped"):
                 duplicates_skipped += 1
+                worker_state["autonomous_duplicates_count"] += 1
                 run_ids.append(outcome["run"].id)
             elif "error" in outcome:
                 failed += 1
+                worker_state["autonomous_failed_count"] += 1
                 run_ids.append(outcome["run_id"])
             else:
                 processed += 1
@@ -138,6 +144,7 @@ async def scan_inbox_once(db: Session, data_dir: Path | None = None) -> dict:
                 worker_state["autonomous_processed_count"] += 1
         except Exception as exc:
             failed += 1
+            worker_state["autonomous_failed_count"] += 1
             raw = claimed.read_bytes() if claimed.exists() else b""
             moved = move_inbox_file(claimed, "failed", data_dir=data_dir) if claimed.exists() else None
             content_hash = compute_sha256(raw or orig_name)
@@ -243,6 +250,7 @@ async def sweep_reminders_and_deadlines(db: Session, data_dir: Path | None = Non
             rem.last_error = None
             due_notified += 1
         except Exception as exc:
+            db.rollback()
             rem.retry_count = (rem.retry_count or 0) + 1
             rem.last_error = str(exc)
             rem.next_retry_at = now + timedelta(minutes=min(60, 2 ** rem.retry_count))

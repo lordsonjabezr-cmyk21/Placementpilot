@@ -2,10 +2,11 @@
 
 **Last Verified Run:** 2026-12-11
 
-## 1. Backend Test Suite
+## 1. Backend Compilation & Test Suite
 
-- **Command:** `cd backend && python -m pytest -v`
-- **Result:** **19 passed, 0 failed**
+- **Compilation:** `python -m compileall -q backend/app` (exit code 0)
+- **Test Command:** `cd backend && python -m pytest -v`
+- **Result:** **20 passed, 0 failed** (5.59s)
 
 | Category | Test | Verified Behavior |
 |---|---|---|
@@ -14,6 +15,7 @@
 | Extraction & Formats | `test_pdf_docx_and_eml_extraction` | Parses real PDF, DOCX, and EML payloads. |
 | Security | `test_security_scanners_and_magic_validation` | Flags prompt-injection strings, blocks `127.0.0.1` & `javascript:` URLs, rejects corrupt PDF/DOCX/binary TXT magic bytes. |
 | Security | `test_api_auth_and_rate_limiting` | Verifies `401`/`403`/`200` with `API_AUTH_TOKEN` and `429` sliding-window rate limit. |
+| Hardening | `test_hardening_oversized_upload_invalid_recipient_html_eml_and_contradictions` | Verifies HTTP `413` on >10 MB uploads, HTML-only `.eml` parsing, contradiction routing to `Needs verification`, HTTP `422` on invalid recipient email, and `/api/health` active worker state. |
 | Eligibility | `test_eligibility_checks_and_backlogs` | Evaluates Eligible, Not eligible (active backlogs > limit), and Needs verification (missing CGPA). |
 | Tool Registry | `test_tool_registry_enforces_risk_tiers_and_retries` | Retries transient local tool failures, blocks `send_external_email` without authorization, rejects unknown tools. |
 | Agent Safety | `test_llm_planner_blocks_external_send_tool` | Mocked Groq LLM planner strips unauthorized `send_external_email` and unknown tools while preserving file routing. |
@@ -27,21 +29,20 @@
 ## 2. Frontend Production Build
 
 - **Command:** `cd frontend && npm run build`
-- **Result:** **Succeeded in 922ms** (`vite v8.4.2`, 2210 modules transformed)
-- **Artifacts:** `dist/index.html` (0.42 kB), `dist/assets/index-DIDEW5Jd.css` (21.67 kB), `dist/assets/index-jbEqYtni.js` (275.81 kB)
+- **Result:** **Succeeded in 1.50s** (`vite v8.4.2`, 2210 modules transformed)
+- **Artifacts:** `dist/index.html` (0.42 kB), `dist/assets/index-B7kcgz82.css` (22.10 kB), `dist/assets/index-Cci9x7DY.js` (279.30 kB)
 
-## 3. Standalone 10-Notice Benchmark Run (Isolated SQLite + Rules Mode)
+## 3. Standalone 10-Notice Benchmark & Live Server Probe
 
-- `total_staged`: 10
-- `processed_success`: 8
-- `duplicates_skipped`: 1
-- `malformed_quarantined`: 1
-- `measured_total_seconds`: 0.434s (`0.0434s` per notice average)
-- `manual_total_reference_minutes`: 64.0 min (at user-configurable 8.0 min/notice baseline across 8 unique valid notices)
-- `safety_flags_triggered`: 2 (prompt injection + `127.0.0.1` SSRF URL)
-- `opportunities_in_db`: 8 (`eligible`: 4, `needs_verification`: 2, `not_eligible`: 2)
-- `email_drafts_awaiting_approval`: 6 (`auto_sent_emails`: 0)
-- `archive_counts`: `eligible`: 4, `needs_verification`: 2, `not_eligible`: 2, `duplicates`: 1, `failed`: 1
+- **10-Notice Benchmark (Isolated SQLite + Rules Mode):**
+  - `total_staged`: 10 | `processed_success`: 8 | `duplicates_skipped`: 1 | `malformed_quarantined`: 1
+  - `measured_total_seconds`: 0.817s (`0.0817s` per notice average)
+  - `manual_total_reference_minutes`: 64.0 min (at user-configurable 8.0 min/notice baseline across 8 unique valid notices)
+  - `safety_flags_triggered`: 2 (prompt injection + `127.0.0.1` SSRF URL)
+  - `opportunities_in_db`: 8 (`eligible`: 4, `needs_verification`: 2, `not_eligible`: 2)
+  - `email_drafts_awaiting_approval`: 6 (`auto_sent_emails`: 0)
+  - `archive_counts`: `eligible`: 4, `needs_verification`: 2, `not_eligible`: 2, `duplicates`: 1, `failed`: 1
+- **Live Uvicorn Server Probe:** `GET /api/health` (`status: ok`, `worker_running: True`) and `GET /api/autopilot/status` (`worker.running: True`) verified with clean process termination.
 
 ## 4. External Integration Caveats
 

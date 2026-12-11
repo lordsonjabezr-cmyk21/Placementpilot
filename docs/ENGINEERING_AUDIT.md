@@ -78,3 +78,18 @@
 5. **Phase 6:** Implement the strict `EmailDraft` + `Approval` state machine (`DRAFT -> AWAITING_APPROVAL -> APPROVED -> SENDING -> SENT / EXPORTED / FAILED`) and fix `Applied` status rule.
 6. **Phase 7:** Expand `frontend/src/main.jsx` and `style.css` to cover all 11 views cleanly.
 7. **Phase 8:** Build the 10-notice deterministic benchmark runner, expand `tests/`, run `pytest`, build `frontend`, and update `docs/` (`ARCHITECTURE.md`, `SECURITY.md`, `TEST_RESULTS.md`, `README.md`, `DEMO_SCRIPT.md`).
+
+---
+
+## 8. Final Pre-Release Defect Audit & Resolution (2026-12-11)
+
+| Severity | Component | Defect Identified | Resolution Applied |
+|---|---|---|---|
+| **P0** | `agent.py` (`h_upsert`) | `Opportunity(**data, ..., source_references=...)` passed `source_references` twice, causing `TypeError` inside `upsert_opportunity_tracker`; also lacked `IntegrityError` recovery for concurrent identical inserts and `if opp:` guard before `db.refresh(opp)`. | Removed duplicate keyword argument, added `IntegrityError` rollback/re-query handler, and guarded `if opp: db.refresh(opp)`. |
+| **P0** | `tools.py` (`ToolRegistry.execute`) | On handler failure mid-transaction, logging `ToolExecution(..., status="failed")` without `db.rollback()` risked `PendingRollbackError`. | Added `db.rollback()` on exception before writing the failure audit row. |
+| **P0** | `main.py` (`PATCH /api/emails/{draft_id}`) | Accepted unvalidated `recipient_email` strings on draft edit. | Enforced `validate_email_address()` returning HTTP `422` on invalid addresses. |
+| **P1** | `main.py` (`POST /api/process/upload`) | Read entire upload into memory before checking size limit. | Bounded read to `MAX_FILE_BYTES + 1` returning HTTP `413`. |
+| **P1** | `automation.py` (`sync_tracker_csv`) | Non-atomic CSV overwrite could collide under concurrent requests. | Switched to temp-file write + `os.replace()`. |
+| **P1** | `extraction.py` (`_read_eml`) | HTML-only `.eml` notices lost body content. | Added safe HTML-to-plain-text fallback (`html.unescape` + tag stripping). |
+| **P1** | `worker.py` (`worker_state` & retries) | Missing `last_files_detected` / `autonomous_failed_count` / `autonomous_duplicates_count` counters; missing `db.rollback()` on reminder retry failure. | Added counters and rollback before updating `retry_count`. |
+| **P2** | `frontend/src/main.jsx` & `style.css` | Dashboard lacked dedicated Background Worker status card; Agent Trace omitted explicit plan steps/failures/approval badge; Email Center needed distinct styling for all 7 states + Re-approve on `FAILED`. | Added Background Worker card, full 6-part Agent Trace layout, approval log display, and 7-state pill styles. |

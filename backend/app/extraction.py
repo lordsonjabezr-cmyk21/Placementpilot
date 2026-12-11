@@ -2,6 +2,7 @@
 from datetime import date, datetime
 from email import policy
 from email.parser import BytesParser
+import html
 import io
 import json
 import re
@@ -67,12 +68,25 @@ def _read_eml(content: bytes) -> str:
         parts.append(f"Subject: {msg['subject']}")
     if msg.get("from"):
         parts.append(f"From: {msg['from']}")
+    plain_parts = []
+    html_parts = []
     if msg.is_multipart():
         for part in msg.walk():
-            if part.get_content_type() == "text/plain":
-                parts.append(part.get_content())
+            ctype = part.get_content_type()
+            if ctype == "text/plain":
+                plain_parts.append(part.get_content())
+            elif ctype == "text/html":
+                html_parts.append(part.get_content())
     else:
-        parts.append(msg.get_content())
+        if msg.get_content_type() == "text/html":
+            html_parts.append(msg.get_content())
+        else:
+            plain_parts.append(msg.get_content())
+    if plain_parts:
+        parts.extend(plain_parts)
+    elif html_parts:
+        stripped = re.sub(r"<[^>]+>", " ", " ".join(str(h) for h in html_parts))
+        parts.append(re.sub(r"\s+", " ", html.unescape(stripped)).strip())
     return "\n".join(str(p) for p in parts if p)
 
 

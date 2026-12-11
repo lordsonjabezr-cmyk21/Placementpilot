@@ -5,6 +5,7 @@ from pathlib import Path
 import time
 from typing import Any
 
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from .automation import (
@@ -419,20 +420,36 @@ async def run_autopilot_workflow(
                 source_name=source_name,
             )
             db.add(opp)
-            db.flush()
-            exec_state["tracker_created"] = 1
-            db.add(
-                ApplicationHistory(
-                    opportunity_id=opp.id,
-                    event_type="created",
-                    old_status=None,
-                    new_status=init_status,
-                    actor="autopilot",
-                    details=f"Created from {source_name} ({eval_result['decision']}).",
+            try:
+                db.flush()
+                exec_state["tracker_created"] = 1
+                db.add(
+                    ApplicationHistory(
+                        opportunity_id=opp.id,
+                        event_type="created",
+                        old_status=None,
+                        new_status=init_status,
+                        actor="autopilot",
+                        details=f"Created from {source_name} ({eval_result['decision']}).",
+                    )
                 )
-            )
-            actions.append("Created application tracker record.")
-            summary = f"Created Opportunity #{opp.id}"
+                actions.append("Created application tracker record.")
+                summary = f"Created Opportunity #{opp.id}"
+            except IntegrityError:
+                db.rollback()
+                opp = (
+                    db.query(Opportunity)
+                    .filter(
+                        Opportunity.company.ilike(job["company"]),
+                        Opportunity.role.ilike(job["role"]),
+                        Opportunity.deadline == deadline_date,
+                    )
+                    .first()
+                )
+                exec_state["tracker_updated"] = 1
+                exec_state["duplicates_prevented"] = 1
+                actions.append("Updated existing tracker record (concurrent duplicate prevented).")
+                summary = f"Updated Opportunity #{opp.id} (concurrent dedup)"
         db.commit()
         db.refresh(opp)
         exec_state["opp"] = opp
@@ -673,7 +690,8 @@ async def run_autopilot_workflow(
     }
     db.commit()
     db.refresh(run)
-    db.refresh(opp)
+    if opp:
+        db.refresh(opp)
 
     return {
         "run": run,
