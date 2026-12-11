@@ -1,0 +1,32 @@
+# Python
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.venv/
+venv/
+env/
+
+# Secrets and local configuration
+.env
+*.pem
+*.key
+
+# Local databases and generated files
+*.db
+*.sqlite
+*.sqlite3
+backend/uploads/
+backend/generated/
+*.ics
+
+# Node
+node_modules/
+frontend/dist/
+frontend/build/
+
+# OS / IDE
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
+*.log

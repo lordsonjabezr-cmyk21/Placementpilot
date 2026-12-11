@@ -1,0 +1,15 @@
+PLACEMENT NOTIFICATION
+Company: Northstar Technologies
+Job Role: Graduate Software Engineer
+Job Description: Build and maintain backend services, collaborate with engineering teams, write tests and work with relational databases.
+Eligibility:
+Degree: B.Tech
+Department: Information Technology
+Graduation Batch: 2027
+Minimum CGPA: 7.0
+Required Skills: Python, Java, SQL, Git, Linux
+Salary: 8 LPA
+Job Location: Chennai
+Application Deadline: 20-12-2026
+Application Link: https://example.com/careers/graduate-engineer
+Required Documents: Resume, Transcript
