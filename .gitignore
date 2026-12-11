@@ -17,6 +17,8 @@ env/
 *.sqlite3
 backend/uploads/
 backend/generated/
+backend/data/
+data/
 *.ics
 
 # Node

@@ -1,29 +1,26 @@
-# PlacementPilot — 3-minute demo script
+# PlacementPilot — 3-Minute Hackathon Demo Script
 
-## 0:00–0:20 | Problem
-“Placement notices arrive in different formats. Students manually read requirements, check eligibility, track deadlines, set reminders and prepare application emails. PlacementPilot automates that workflow while keeping the student in control of external actions.”
+## 0:00–0:20 | Problem & Autopilot Loop
+“Students receive placement notices across portals, PDFs, Word docs, and emails, then manually check eligibility, update spreadsheets, schedule reminders, and draft outreach. PlacementPilot runs autonomously in the background: **Observe → Understand → Plan → Act → Verify → Remember → Report**.”
 
-## 0:20–0:45 | Student profile
-Open **Student profile**. Use the synthetic demo profile:
-- Degree: B.Tech
-- Department: Information Technology
-- Graduation year: 2027
-- CGPA: 8.0
-- Skills: Python, Java, SQL, Git, Linux
+## 0:20–0:45 | Student Profile & Memory
+Open **Student Profile & Memory** and save the demo profile (`B.Tech`, `Information Technology`, `2027`, `8.0` CGPA, `0` active backlogs, skills `Python, Java, SQL, Git, Linux, Cybersecurity, Networking`, preferred roles `Software Engineer, Cybersecurity Analyst`). Show persistent `MemoryRecord` entries.
 
-Save the profile.
+## 0:45–1:25 | Autonomous 10-Notice Benchmark & Routing
+Open **Placement Inbox** (or **Dashboard**) and click **Run 10-Notice Benchmark**.
+Show how the background worker atomically claims and routes all 10 notices:
+- **Eligible** (Northstar, Sentinel, CyberShield, InternalOps): `.ics` written, 7/3/1 reminders scheduled, application drafts queued (`AWAITING_APPROVAL`), high-priority alerts sent, files moved to `archive/eligible/`.
+- **Needs Verification** (Apex Cloud missing CGPA, Horizon missing batch): verification reminders & clarification drafts created, files moved to `archive/needs_verification/`.
+- **Not Eligible** (Quantum M.Tech, Legacy 2025): disqualifying reasons logged, `.ics` & email drafts skipped, files moved to `archive/not_eligible/`.
+- **Safety & Reliability:** Duplicate notice skipped via SHA-256; corrupt PDF quarantined to `archive/failed/`; prompt-injection & `127.0.0.1` SSRF URL flagged in `safety_flags`.
 
-## 0:45–1:20 | Intake and extraction
-Open **Process notice**. Upload `backend/sample_data/sample_placement.txt`. Click **Run autopilot**. Show the extracted company, role, skills, degree, department, graduation batch, CGPA, salary, location, deadline and application URL.
+## 1:25–1:55 | Eligibility, Tracker & Calendar
+- Open **Eligibility Analysis** to show matched/failed/missing criteria, evidence completeness, and source snippets.
+- Open **Application Tracker** and download `placement_tracker.csv`.
+- Open **Reminders & Calendar** and download the combined `.ics` feed.
 
-## 1:20–1:50 | Eligibility and real actions
-Show the eligibility decision and reasons. Open **Application tracker** to show the persisted record. Open **Reminders** to show reminders generated from the confirmed deadline, then download the `.ics` event. Optionally process the same notice again to demonstrate duplicate prevention and record update.
+## 1:55–2:25 | Version-Bound Email Approval Gate
+Open **Email Approval Center**. Show `AWAITING_APPROVAL`. Click **Approve**, then demonstrate that editing invalidates approval (`v1 -> v2`). Re-approve and click **Export .eml** (or **Send via SMTP** if configured). Note that `.eml` export never falsely marks the application `Applied`.
 
-## 1:50–2:20 | Human approval
-Open **Email assistant**. Review and edit the generated email, then copy it. Explain that PlacementPilot never sends the email or submits a job application automatically.
-
-## 2:20–2:50 | Audit and measurable value
-Open **Automation history** and show the action log. Return to the workflow report to show the measured processing duration and actual action counts. The report's 8-minute manual baseline is an illustrative estimate only; do not call it a measured benchmark. For a valid before/after claim, time a manual run using the same notice and replace the estimate with that measured baseline.
-
-## 2:50–3:00 | Close
-“One placement notice becomes a validated opportunity, an explainable eligibility decision, a tracker record, reminders, a calendar event and a reviewable email draft—with the student approving every external action.”
+## 2:25–3:00 | Trace & Measured Value
+Open **Agent Activity & Trace** to inspect planned steps and `ToolRegistry` execution logs. Return to **Dashboard** to show measured processing time vs. the configurable manual baseline.
