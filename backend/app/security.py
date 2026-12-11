@@ -1,17 +1,22 @@
 """Security controls: file magic/MIME validation, URL SSRF defense, prompt-injection scan, auth, and rate limiting."""
 from collections import defaultdict, deque
+from datetime import datetime, timezone
 import hashlib
 import hmac
 import io
 import ipaddress
 import re
+import secrets
 import time
 from urllib.parse import urlparse
 import zipfile
 
-from fastapi import Header, HTTPException, Request
+from fastapi import Depends, Header, HTTPException, Request
+from sqlalchemy.orm import Session
 
 from .config import settings
+from .database import get_db
+from .models import User, UserSession
 
 MAX_FILE_BYTES = 10 * 1024 * 1024
 
@@ -97,22 +102,72 @@ def validate_email_address(email: str | None) -> str | None:
     return None
 
 
+def hash_password(password: str, iterations: int = 310_000) -> str:
+    salt = secrets.token_bytes(16)
+    digest = hashlib.pbkdf2_hmac("sha256", password.encode("utf-8"), salt, iterations)
+    return f"pbkdf2_sha256${iterations}${salt.hex()}${digest.hex()}"
+
+
+def verify_password(password: str, stored_hash: str) -> bool:
+    try:
+        scheme, iter_s, salt_hex, digest_hex = stored_hash.split("$", 3)
+        if scheme != "pbkdf2_sha256":
+            return False
+        iterations = int(iter_s)
+        salt = bytes.fromhex(salt_hex)
+        expected = bytes.fromhex(digest_hex)
+        actual = hashlib.pbkdf2_hmac("sha256", password.encode("utf-8"), salt, iterations)
+        return hmac.compare_digest(actual, expected)
+    except Exception:
+        return False
+
+
+def create_session_token() -> tuple[str, str]:
+    raw_token = secrets.token_urlsafe(32)
+    return raw_token, compute_sha256(raw_token)
+
+
+def extract_bearer_token(authorization: str | None) -> str | None:
+    if authorization and authorization.lower().startswith("bearer "):
+        tok = authorization[7:].strip()
+        return tok or None
+    return None
+
+
 def require_api_auth(
     request: Request,
     x_api_key: str | None = Header(default=None),
     authorization: str | None = Header(default=None),
-) -> None:
-    """Enforce API token authentication on sensitive endpoints when API_AUTH_TOKEN is configured."""
-    expected = (settings.api_auth_token or "").strip()
-    if not expected:
-        return
-    token = x_api_key or ""
-    if not token and authorization and authorization.lower().startswith("bearer "):
-        token = authorization[7:].strip()
-    if not token:
-        raise HTTPException(status_code=401, detail="Authentication required (missing X-API-Key or Bearer token).")
-    if not hmac.compare_digest(token, expected):
-        raise HTTPException(status_code=403, detail="Invalid authentication token.")
+    db: Session = Depends(get_db),
+) -> User | dict | None:
+    """Authenticate via revocable DB user session Bearer token or configured static API_AUTH_TOKEN."""
+    expected_api_key = (settings.api_auth_token or "").strip()
+    bearer = extract_bearer_token(authorization)
+    presented_api_key = x_api_key or ""
+
+    if expected_api_key:
+        candidate = presented_api_key or (bearer or "")
+        if candidate and hmac.compare_digest(candidate, expected_api_key):
+            return {"id": 0, "name": "Service Client", "email": "service@local", "role": "service"}
+        if presented_api_key:
+            raise HTTPException(status_code=403, detail="Invalid API key.")
+
+    if bearer:
+        token_hash = compute_sha256(bearer)
+        sess = db.query(UserSession).filter(UserSession.token_hash == token_hash).first()
+        if not sess or sess.revoked_at is not None:
+            raise HTTPException(status_code=401, detail="Session expired or signed out. Please sign in again.")
+        exp = sess.expires_at if sess.expires_at.tzinfo else sess.expires_at.replace(tzinfo=timezone.utc)
+        if exp <= datetime.now(timezone.utc):
+            raise HTTPException(status_code=401, detail="Session expired. Please sign in again.")
+        user = db.get(User, sess.user_id)
+        if not user or not user.is_active:
+            raise HTTPException(status_code=401, detail="User account is inactive.")
+        return user
+
+    if expected_api_key or settings.require_auth:
+        raise HTTPException(status_code=401, detail="Authentication required. Please sign in.")
+    return None
 
 
 class SlidingWindowRateLimiter:

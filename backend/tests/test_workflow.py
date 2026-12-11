@@ -263,18 +263,58 @@ def test_memory_crud_and_baseline_calibration(client):
     assert b.status_code == 200 and b.json()["total_minutes"] == 10.0
 
 
-def test_api_auth_and_rate_limiting(client, monkeypatch):
-    monkeypatch.setattr(settings, "api_auth_token", "secret-token-123")
-    assert client.put("/api/profile", json={"degree": "B.Tech"}).status_code == 401
-    assert client.put("/api/profile", json={"degree": "B.Tech"}, headers={"X-API-Key": "wrong"}).status_code == 403
-    assert client.put("/api/profile", json={"degree": "B.Tech"}, headers={"X-API-Key": "secret-token-123"}).status_code == 200
+def test_api_auth_and_rate_limiting(raw_client, monkeypatch):
+    # 1. Unauthenticated callers are blocked on protected routes (but health & auth/status work)
+    assert raw_client.get("/api/health").status_code == 200
+    st = raw_client.get("/api/auth/status")
+    assert st.status_code == 200 and st.json()["has_users"] is False
+    for path in ("/api/dashboard", "/api/opportunities", "/api/profile", "/api/emails", "/api/tracker/export.csv", "/api/auth/me"):
+        assert raw_client.get(path).status_code == 401
+    assert raw_client.put("/api/profile", json={"degree": "B.Tech"}).status_code == 401
 
-    monkeypatch.setattr(settings, "api_auth_token", "")
+    # 2. Register, duplicate register rejection, wrong password rejection, login, and logout revocation
+    assert raw_client.post("/api/auth/register", json={"name": "A", "email": "bad", "password": "password123"}).status_code == 422
+    reg = raw_client.post(
+        "/api/auth/register",
+        json={"name": "Alex Kumar", "email": "alex@college.edu", "password": "StrongPassword123!"},
+    )
+    assert reg.status_code == 200, reg.text
+    reg_token = reg.json()["token"]
+    assert raw_client.get("/api/auth/status").json()["has_users"] is True
+    assert raw_client.post(
+        "/api/auth/register",
+        json={"name": "Alex Duplicate", "email": "alex@college.edu", "password": "StrongPassword123!"},
+    ).status_code == 409
+
+    # Wrong password -> 401
+    assert raw_client.post("/api/auth/login", json={"email": "alex@college.edu", "password": "wrong"}).status_code == 401
+
+    # Valid login -> 200 + session works on protected routes
+    login_res = raw_client.post("/api/auth/login", json={"email": "alex@college.edu", "password": "StrongPassword123!"})
+    assert login_res.status_code == 200
+    login_token = login_res.json()["token"]
+    headers = {"Authorization": f"Bearer {login_token}"}
+    assert raw_client.get("/api/auth/me", headers=headers).json()["email"] == "alex@college.edu"
+    assert raw_client.get("/api/dashboard", headers=headers).status_code == 200
+    assert raw_client.put("/api/profile", json={"degree": "B.Tech"}, headers=headers).status_code == 200
+    assert raw_client.get("/api/tracker/export.csv", headers=headers).status_code == 200
+
+    # Sign out revokes login_token immediately (while reg_token remains separate)
+    assert raw_client.post("/api/auth/logout", headers=headers).status_code == 200
+    assert raw_client.get("/api/auth/me", headers=headers).status_code == 401
+    assert raw_client.get("/api/dashboard", headers=headers).status_code == 401
+
+    # 3. Static API_AUTH_TOKEN + rate limiting check
+    monkeypatch.setattr(settings, "api_auth_token", "secret-token-123")
+    assert raw_client.put("/api/profile", json={"degree": "B.Tech"}, headers={"X-API-Key": "wrong"}).status_code == 403
+    assert raw_client.put("/api/profile", json={"degree": "B.Tech"}, headers={"X-API-Key": "secret-token-123"}).status_code == 200
+
     monkeypatch.setattr(settings, "rate_limit_per_minute", 2)
     rate_limiter.reset()
-    assert client.post("/api/process/text", json={"text": NOTICE}).status_code == 200
-    assert client.post("/api/process/text", json={"text": NOTICE}).status_code == 200
-    assert client.post("/api/process/text", json={"text": NOTICE}).status_code == 429
+    reg_headers = {"Authorization": f"Bearer {reg_token}"}
+    assert raw_client.post("/api/process/text", json={"text": NOTICE}, headers=reg_headers).status_code == 200
+    assert raw_client.post("/api/process/text", json={"text": NOTICE}, headers=reg_headers).status_code == 200
+    assert raw_client.post("/api/process/text", json={"text": NOTICE}, headers=reg_headers).status_code == 429
 
 
 def test_stale_claim_recovery_and_mocked_imap(tmp_path: Path, monkeypatch):

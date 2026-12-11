@@ -1,10 +1,10 @@
 import asyncio
 from contextlib import asynccontextmanager
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta, timezone
 import json
 from pathlib import Path
 
-from fastapi import Depends, FastAPI, File, HTTPException, Request, UploadFile
+from fastapi import Depends, FastAPI, File, Header, HTTPException, Request, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import Response
 from sqlalchemy.orm import Session
@@ -34,10 +34,14 @@ from .models import (
     Reminder,
     SourceDocument,
     StudentProfile,
+    User,
+    UserSession,
     WorkflowRun,
 )
 from .schemas import (
+    AuthResponse,
     EmailUpdateIn,
+    LoginIn,
     ManualBaselineIn,
     MemoryRecordIn,
     MemoryRecordOut,
@@ -46,8 +50,20 @@ from .schemas import (
     OpportunityUpdate,
     ProcessTextIn,
     ProfileIn,
+    RegisterIn,
+    UserOut,
 )
-from .security import MAX_FILE_BYTES, enforce_rate_limit, require_api_auth, validate_email_address
+from .security import (
+    MAX_FILE_BYTES,
+    compute_sha256,
+    create_session_token,
+    enforce_rate_limit,
+    extract_bearer_token,
+    hash_password,
+    require_api_auth,
+    validate_email_address,
+    verify_password,
+)
 from .worker import SUPPORTED_EXTS, background_autopilot_loop, run_background_cycle, worker_state
 
 
@@ -92,11 +108,87 @@ def health():
         "active_model": settings.active_model if settings.active_api_key else "rules",
         "worker_running": worker_state["running"],
         "inbox_dir": str(dirs["inbox"]),
-        "auth_enabled": bool(settings.api_auth_token),
+        "auth_enabled": settings.require_auth or bool(settings.api_auth_token),
     }
 
 
-@app.get("/api/settings")
+@app.get("/api/auth/status")
+def auth_status(db: Session = Depends(get_db)):
+    return {
+        "has_users": db.query(User).count() > 0,
+        "auth_required": settings.require_auth or bool(settings.api_auth_token),
+    }
+
+
+@app.post("/api/auth/register", response_model=AuthResponse, dependencies=[Depends(enforce_rate_limit)])
+def register(payload: RegisterIn, db: Session = Depends(get_db)):
+    email = validate_email_address(payload.email)
+    if not email:
+        raise HTTPException(422, "Please provide a valid email address.")
+    normalized_email = email.lower()
+    if db.query(User).filter(User.email == normalized_email).first():
+        raise HTTPException(409, "An account with this email already exists.")
+
+    user = User(
+        name=payload.name.strip(),
+        email=normalized_email,
+        password_hash=hash_password(payload.password),
+        role="student",
+        is_active=True,
+    )
+    db.add(user)
+    db.flush()
+
+    raw_token, token_hash = create_session_token()
+    expires_at = datetime.now(timezone.utc) + timedelta(hours=settings.session_ttl_hours)
+    sess = UserSession(user_id=user.id, token_hash=token_hash, expires_at=expires_at)
+    db.add(sess)
+    db.commit()
+    db.refresh(user)
+    return AuthResponse(token=raw_token, expires_at=expires_at, user=UserOut.model_validate(user))
+
+
+@app.post("/api/auth/login", response_model=AuthResponse, dependencies=[Depends(enforce_rate_limit)])
+def login(payload: LoginIn, db: Session = Depends(get_db)):
+    normalized_email = payload.email.strip().lower()
+    user = db.query(User).filter(User.email == normalized_email).first()
+    if not user or not verify_password(payload.password, user.password_hash):
+        raise HTTPException(401, "Invalid email or password.")
+    if not user.is_active:
+        raise HTTPException(403, "Account is disabled.")
+
+    raw_token, token_hash = create_session_token()
+    expires_at = datetime.now(timezone.utc) + timedelta(hours=settings.session_ttl_hours)
+    sess = UserSession(user_id=user.id, token_hash=token_hash, expires_at=expires_at)
+    db.add(sess)
+    db.commit()
+    return AuthResponse(token=raw_token, expires_at=expires_at, user=UserOut.model_validate(user))
+
+
+@app.get("/api/auth/me", response_model=UserOut)
+def auth_me(current_user=Depends(require_api_auth)):
+    if not isinstance(current_user, User):
+        raise HTTPException(401, "User session required.")
+    return UserOut.model_validate(current_user)
+
+
+@app.post("/api/auth/logout")
+def logout(
+    authorization: str | None = Header(default=None),
+    current_user=Depends(require_api_auth),
+    db: Session = Depends(get_db),
+):
+    bearer = extract_bearer_token(authorization)
+    if bearer:
+        token_hash = compute_sha256(bearer)
+        sess = db.query(UserSession).filter(UserSession.token_hash == token_hash, UserSession.revoked_at.is_(None)).first()
+        if sess:
+            sess.revoked_at = datetime.now(timezone.utc)
+            db.commit()
+    return {"signed_out": True}
+
+
+@app.get("/api/settings", dependencies=[Depends(require_api_auth)])
 def get_settings_status():
     """Expose sanitized integration status (never exposing API keys or passwords)."""
     dirs = ensure_data_dirs()
@@ -107,14 +199,14 @@ def get_settings_status():
         "smtp_configured": bool(settings.smtp_host),
         "imap_configured": bool(settings.imap_host and settings.imap_user and settings.imap_password),
         "webhook_configured": bool(settings.notify_webhook_url),
-        "auth_enabled": bool(settings.api_auth_token),
+        "auth_enabled": settings.require_auth or bool(settings.api_auth_token),
         "inbox_watch_seconds": settings.inbox_watch_seconds,
         "reminder_days": settings.reminder_days,
         "data_dir": str(dirs["root"]),
     }
 
 
-@app.get("/api/profile")
+@app.get("/api/profile", dependencies=[Depends(require_api_auth)])
 def get_profile(db: Session = Depends(get_db)):
     p = db.query(StudentProfile).first()
     return p or {
@@ -227,7 +319,7 @@ async def process_upload(file: UploadFile = File(...), db: Session = Depends(get
     return _format_process_response(outcome, db)
 
 
-@app.get("/api/opportunities", response_model=list[OpportunityOut])
+@app.get("/api/opportunities", response_model=list[OpportunityOut], dependencies=[Depends(require_api_auth)])
 def list_opportunities(q: str | None = None, status: str | None = None, db: Session = Depends(get_db)):
     query = db.query(Opportunity)
     if q:
@@ -237,7 +329,7 @@ def list_opportunities(q: str | None = None, status: str | None = None, db: Sess
     return query.order_by(Opportunity.created_at.desc()).all()
 
 
-@app.get("/api/opportunities/{opp_id}/history")
+@app.get("/api/opportunities/{opp_id}/history", dependencies=[Depends(require_api_auth)])
 def opportunity_history(opp_id: int, db: Session = Depends(get_db)):
     opp = db.get(Opportunity, opp_id)
     if not opp:
@@ -293,7 +385,7 @@ def delete_opportunity(opp_id: int, db: Session = Depends(get_db)):
     return {"deleted": True}
 
 
-@app.get("/api/tracker/export.csv")
+@app.get("/api/tracker/export.csv", dependencies=[Depends(require_api_auth)])
 def export_tracker_csv(db: Session = Depends(get_db)):
     csv_path = Path(sync_tracker_csv(db))
     return Response(
@@ -303,7 +395,7 @@ def export_tracker_csv(db: Session = Depends(get_db)):
     )
 
 
-@app.get("/api/reminders")
+@app.get("/api/reminders", dependencies=[Depends(require_api_auth)])
 def reminders(db: Session = Depends(get_db)):
     rows = db.query(Reminder).join(Opportunity).order_by(Reminder.remind_on).all()
     return [
@@ -334,7 +426,7 @@ def complete_reminder(reminder_id: int, db: Session = Depends(get_db)):
     return {"completed": True}
 
 
-@app.get("/api/opportunities/{opp_id}/calendar")
+@app.get("/api/opportunities/{opp_id}/calendar", dependencies=[Depends(require_api_auth)])
 def download_calendar(opp_id: int, db: Session = Depends(get_db)):
     opp = db.get(Opportunity, opp_id)
     if not opp:
@@ -350,7 +442,7 @@ def download_calendar(opp_id: int, db: Session = Depends(get_db)):
     )
 
 
-@app.get("/api/calendar/feed.ics")
+@app.get("/api/calendar/feed.ics", dependencies=[Depends(require_api_auth)])
 def calendar_feed(db: Session = Depends(get_db)):
     opps = db.query(Opportunity).order_by(Opportunity.deadline).all()
     content = build_calendar_feed(opps)
@@ -361,7 +453,7 @@ def calendar_feed(db: Session = Depends(get_db)):
     )
 
 
-@app.get("/api/emails")
+@app.get("/api/emails", dependencies=[Depends(require_api_auth)])
 def list_emails(db: Session = Depends(get_db)):
     rows = db.query(EmailDraft).order_by(EmailDraft.created_at.desc()).all()
     return [
@@ -427,13 +519,14 @@ def update_email(draft_id: int, payload: EmailUpdateIn, db: Session = Depends(ge
     }
 
 
-@app.post("/api/emails/{draft_id}/approve", dependencies=[Depends(require_api_auth)])
-def approve_email_endpoint(draft_id: int, db: Session = Depends(get_db)):
+@app.post("/api/emails/{draft_id}/approve")
+def approve_email_endpoint(draft_id: int, current_user=Depends(require_api_auth), db: Session = Depends(get_db)):
     draft = db.get(EmailDraft, draft_id)
     if not draft:
         raise HTTPException(404, "Email draft not found")
+    actor = current_user.email if isinstance(current_user, User) else "student"
     try:
-        approval = approve_email_draft(draft, db)
+        approval = approve_email_draft(draft, db, decided_by=actor)
     except ValueError as exc:
         raise HTTPException(409, str(exc))
     return {
@@ -479,7 +572,7 @@ def dispatch_email_endpoint(draft_id: int, db: Session = Depends(get_db)):
     return {"approved": True, **result, "opportunity_status": opp.application_status}
 
 
-@app.get("/api/emails/{draft_id}/eml")
+@app.get("/api/emails/{draft_id}/eml", dependencies=[Depends(require_api_auth)])
 def download_exported_eml(draft_id: int, db: Session = Depends(get_db)):
     draft = db.get(EmailDraft, draft_id)
     if not draft or not draft.artifact_path:
@@ -494,7 +587,7 @@ def download_exported_eml(draft_id: int, db: Session = Depends(get_db)):
     )
 
 
-@app.get("/api/memory", response_model=list[MemoryRecordOut])
+@app.get("/api/memory", response_model=list[MemoryRecordOut], dependencies=[Depends(require_api_auth)])
 def list_memories(db: Session = Depends(get_db)):
     return (
         db.query(MemoryRecord)
@@ -536,7 +629,7 @@ def delete_memory(mem_id: int, db: Session = Depends(get_db)):
     return {"deleted": True}
 
 
-@app.get("/api/history")
+@app.get("/api/history", dependencies=[Depends(require_api_auth)])
 def history(db: Session = Depends(get_db)):
     rows = db.query(WorkflowRun).order_by(WorkflowRun.created_at.desc()).limit(50).all()
     return [
@@ -563,7 +656,7 @@ def history(db: Session = Depends(get_db)):
     ]
 
 
-@app.get("/api/dashboard")
+@app.get("/api/dashboard", dependencies=[Depends(require_api_auth)])
 def dashboard(db: Session = Depends(get_db)):
     opps = db.query(Opportunity).all()
     runs = db.query(WorkflowRun).all()
@@ -614,7 +707,7 @@ def dashboard(db: Session = Depends(get_db)):
     }
 
 
-@app.get("/api/baseline")
+@app.get("/api/baseline", dependencies=[Depends(require_api_auth)])
 def get_baseline(db: Session = Depends(get_db)):
     return get_manual_baseline(db)
 
@@ -624,7 +717,7 @@ def update_baseline(payload: ManualBaselineIn, db: Session = Depends(get_db)):
     return save_manual_baseline(db, payload.model_dump())
 
 
-@app.get("/api/autopilot/status")
+@app.get("/api/autopilot/status", dependencies=[Depends(require_api_auth)])
 def autopilot_status(db: Session = Depends(get_db)):
     dirs = ensure_data_dirs()
     pending = sorted(p.name for p in dirs["inbox"].iterdir() if p.is_file() and p.suffix.lower() in SUPPORTED_EXTS)
@@ -682,7 +775,7 @@ async def run_benchmark_endpoint(db: Session = Depends(get_db)):
     return await run_ten_notice_benchmark(db=db)
 
 
-@app.get("/api/benchmark/latest")
+@app.get("/api/benchmark/latest", dependencies=[Depends(require_api_auth)])
 def get_latest_benchmark():
     dirs = ensure_data_dirs()
     p = dirs["reports"] / "benchmark_report.json"

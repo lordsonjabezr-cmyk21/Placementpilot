@@ -35,6 +35,8 @@ import {
   Trash2,
   Plus,
   Gauge,
+  LogOut,
+  Lock,
 } from 'lucide-react'
 import './style.css'
 
@@ -53,10 +55,14 @@ const nav = [
   ['Settings & Integrations', SettingsIcon],
 ]
 
-async function request(path, options = {}, apiToken = '') {
+async function request(path, options = {}, apiToken = '', authToken = '', onUnauthorized = null) {
   const headers = { ...(options.headers || {}) }
+  if (authToken) headers['Authorization'] = `Bearer ${authToken}`
   if (apiToken) headers['X-API-Key'] = apiToken
   const res = await fetch(`${API}${path}`, { ...options, headers })
+  if (res.status === 401 && onUnauthorized) {
+    onUnauthorized()
+  }
   if (!res.ok) {
     let msg = `Request failed (${res.status})`
     try {
@@ -69,8 +75,11 @@ async function request(path, options = {}, apiToken = '') {
   return type.includes('application/json') ? res.json() : res
 }
 
-function downloadFromApi(path, filename, onError) {
-  fetch(`${API}${path}`)
+function downloadFromApi(path, filename, onError, authToken = '', apiToken = '') {
+  const headers = {}
+  if (authToken) headers['Authorization'] = `Bearer ${authToken}`
+  if (apiToken) headers['X-API-Key'] = apiToken
+  fetch(`${API}${path}`, { headers })
     .then((res) => {
       if (!res.ok) throw new Error('Download failed')
       return res.blob()
@@ -90,6 +99,12 @@ function App() {
   const [page, setPage] = useState('Dashboard')
   const [menu, setMenu] = useState(false)
   const [loading, setLoading] = useState(false)
+  const [authReady, setAuthReady] = useState(false)
+  const [authMode, setAuthMode] = useState('login')
+  const [authForm, setAuthForm] = useState({ name: '', email: '', password: '' })
+  const [authError, setAuthError] = useState('')
+  const [user, setUser] = useState(null)
+  const [authToken, setAuthToken] = useState(() => localStorage.getItem('pp_auth_token') || '')
   const [toast, setToast] = useState('')
   const [apiToken, setApiToken] = useState(() => localStorage.getItem('pp_api_token') || '')
   const [dashboard, setDashboard] = useState(null)
@@ -117,20 +132,43 @@ function App() {
     setTimeout(() => setToast(''), 4200)
   }
 
-  const refresh = async () => {
+  const clearSessionState = () => {
+    localStorage.removeItem('pp_auth_token')
+    setAuthToken('')
+    setUser(null)
+    setDashboard(null)
+    setAutopilot(null)
+    setSysSettings(null)
+    setOpps([])
+    setReminders([])
+    setEmails([])
+    setMemories([])
+    setHistory([])
+    setProfile(null)
+    setResult(null)
+    setEmailEdit(null)
+  }
+
+  const apiCall = (path, options = {}, tokenOverride = authToken) =>
+    request(path, options, apiToken, tokenOverride, () => {
+      clearSessionState()
+    })
+
+  const refresh = async (tokenOverride = authToken) => {
+    if (!tokenOverride && !apiToken) return
     try {
       const [d, a, s, b, bm, o, r, e, m, h, p] = await Promise.all([
-        request('/api/dashboard', {}, apiToken),
-        request('/api/autopilot/status', {}, apiToken),
-        request('/api/settings', {}, apiToken),
-        request('/api/baseline', {}, apiToken),
-        request('/api/benchmark/latest', {}, apiToken),
-        request('/api/opportunities', {}, apiToken),
-        request('/api/reminders', {}, apiToken),
-        request('/api/emails', {}, apiToken),
-        request('/api/memory', {}, apiToken),
-        request('/api/history', {}, apiToken),
-        request('/api/profile', {}, apiToken),
+        apiCall('/api/dashboard', {}, tokenOverride),
+        apiCall('/api/autopilot/status', {}, tokenOverride),
+        apiCall('/api/settings', {}, tokenOverride),
+        apiCall('/api/baseline', {}, tokenOverride),
+        apiCall('/api/benchmark/latest', {}, tokenOverride),
+        apiCall('/api/opportunities', {}, tokenOverride),
+        apiCall('/api/reminders', {}, tokenOverride),
+        apiCall('/api/emails', {}, tokenOverride),
+        apiCall('/api/memory', {}, tokenOverride),
+        apiCall('/api/history', {}, tokenOverride),
+        apiCall('/api/profile', {}, tokenOverride),
       ])
       setDashboard(d)
       setAutopilot(a)
@@ -149,8 +187,65 @@ function App() {
   }
 
   useEffect(() => {
-    refresh()
+    ;(async () => {
+      try {
+        const st = await request('/api/auth/status')
+        if (!st.has_users) setAuthMode('register')
+        if (authToken) {
+          const me = await request('/api/auth/me', {}, apiToken, authToken)
+          setUser(me)
+          await refresh(authToken)
+        }
+      } catch {
+        clearSessionState()
+      } finally {
+        setAuthReady(true)
+      }
+    })()
   }, [])
+
+  const submitAuth = async (ev) => {
+    ev.preventDefault()
+    setAuthError('')
+    setLoading(true)
+    try {
+      const endpoint = authMode === 'register' ? '/api/auth/register' : '/api/auth/login'
+      const body =
+        authMode === 'register'
+          ? { name: authForm.name, email: authForm.email, password: authForm.password }
+          : { email: authForm.email, password: authForm.password }
+      const data = await request(endpoint, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(body),
+      })
+      localStorage.setItem('pp_auth_token', data.token)
+      setAuthToken(data.token)
+      setUser(data.user)
+      setAuthForm({ name: '', email: '', password: '' })
+      setPage('Dashboard')
+      await refresh(data.token)
+      flash(authMode === 'register' ? `Welcome to PlacementPilot, ${data.user.name}!` : `Signed in as ${data.user.name}.`)
+    } catch (err) {
+      setAuthError(err.message)
+    } finally {
+      setLoading(false)
+    }
+  }
+
+  const signOut = async () => {
+    try {
+      if (authToken) {
+        await request('/api/auth/logout', { method: 'POST' }, apiToken, authToken)
+      }
+    } catch {
+      // Clear local session even if server token was already expired
+    } finally {
+      clearSessionState()
+      setAuthMode('login')
+      flash('Signed out successfully.')
+    }
+  }
 
   const processNotice = async () => {
     setLoading(true)
@@ -160,17 +255,13 @@ function App() {
       if (file) {
         const fd = new FormData()
         fd.append('file', file)
-        data = await request('/api/process/upload', { method: 'POST', body: fd }, apiToken)
+        data = await apiCall('/api/process/upload', { method: 'POST', body: fd })
       } else {
-        data = await request(
-          '/api/process/text',
-          {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ text: notice, source_name: 'Pasted placement notice' }),
-          },
-          apiToken
-        )
+        data = await apiCall('/api/process/text', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ text: notice, source_name: 'Pasted placement notice' }),
+        })
       }
       setResult(data)
       await refresh()
@@ -185,7 +276,7 @@ function App() {
   const scanInbox = async () => {
     setLoading(true)
     try {
-      const res = await request('/api/autopilot/scan', { method: 'POST' }, apiToken)
+      const res = await apiCall('/api/autopilot/scan', { method: 'POST' })
       await refresh()
       flash(`Inbox scan: ${res.processed} processed, ${res.duplicates_skipped} duplicates skipped, ${res.failed} failed.`)
     } catch (err) {
@@ -198,7 +289,7 @@ function App() {
   const runDemoBatch = async () => {
     setLoading(true)
     try {
-      const res = await request('/api/autopilot/demo-batch', { method: 'POST' }, apiToken)
+      const res = await apiCall('/api/autopilot/demo-batch', { method: 'POST' })
       await refresh()
       flash(`3-notice demo complete: ${res.processed} processed, ${res.duplicates_skipped} duplicate(s) skipped.`)
     } catch (err) {
@@ -211,7 +302,7 @@ function App() {
   const runBenchmark = async () => {
     setLoading(true)
     try {
-      const res = await request('/api/benchmark/run', { method: 'POST' }, apiToken)
+      const res = await apiCall('/api/benchmark/run', { method: 'POST' })
       setBenchmark({ available: true, ...res })
       await refresh()
       flash(`10-notice benchmark complete in ${res.measured_total_seconds}s.`)
@@ -232,11 +323,7 @@ function App() {
         preferred_roles: toList(profile.preferred_roles),
         preferred_locations: toList(profile.preferred_locations),
       }
-      await request(
-        '/api/profile',
-        { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) },
-        apiToken
-      )
+      await apiCall('/api/profile', { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) })
       flash('Student profile & preferences saved to memory.')
       await refresh()
     } catch (err) {
@@ -249,11 +336,7 @@ function App() {
   const addMemory = async () => {
     if (!newMemory.key.trim() || !newMemory.value.trim()) return
     try {
-      await request(
-        '/api/memory',
-        { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(newMemory) },
-        apiToken
-      )
+      await apiCall('/api/memory', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(newMemory) })
       setNewMemory({ memory_type: 'user_decision', key: '', value: '' })
       await refresh()
       flash('Memory record stored.')
@@ -264,7 +347,7 @@ function App() {
 
   const deleteMemory = async (id) => {
     try {
-      await request(`/api/memory/${id}`, { method: 'DELETE' }, apiToken)
+      await apiCall(`/api/memory/${id}`, { method: 'DELETE' })
       await refresh()
       flash('Memory record deleted.')
     } catch (err) {
@@ -274,11 +357,7 @@ function App() {
 
   const updateStatus = async (id, application_status) => {
     try {
-      await request(
-        `/api/opportunities/${id}`,
-        { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ application_status }) },
-        apiToken
-      )
+      await apiCall(`/api/opportunities/${id}`, { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ application_status }) })
       await refresh()
       flash('Application status updated and CSV synced.')
     } catch (err) {
@@ -290,11 +369,7 @@ function App() {
     const notes = window.prompt(`Notes for ${o.company} — ${o.role}`, o.notes || '')
     if (notes === null) return
     try {
-      await request(
-        `/api/opportunities/${o.id}`,
-        { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ notes }) },
-        apiToken
-      )
+      await apiCall(`/api/opportunities/${o.id}`, { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ notes }) })
       await refresh()
       flash('Tracker notes saved.')
     } catch (err) {
@@ -304,7 +379,7 @@ function App() {
 
   const loadOppHistory = async (o) => {
     try {
-      const events = await request(`/api/opportunities/${o.id}/history`, {}, apiToken)
+      const events = await apiCall(`/api/opportunities/${o.id}/history`, {})
       setSelectedOppHistory({ company: o.company, role: o.role, events })
     } catch (err) {
       flash(err.message)
@@ -313,7 +388,7 @@ function App() {
 
   const completeReminder = async (id) => {
     try {
-      await request(`/api/reminders/${id}`, { method: 'PATCH' }, apiToken)
+      await apiCall(`/api/reminders/${id}`, { method: 'PATCH' })
       await refresh()
       flash('Reminder marked complete.')
     } catch (err) {
@@ -324,19 +399,15 @@ function App() {
   const saveEmail = async () => {
     if (!emailEdit) return
     try {
-      await request(
-        `/api/emails/${emailEdit.id}`,
-        {
-          method: 'PATCH',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            recipient_email: emailEdit.recipient_email || '',
-            subject: emailEdit.subject,
-            body: emailEdit.body,
-          }),
-        },
-        apiToken
-      )
+      await apiCall(`/api/emails/${emailEdit.id}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          recipient_email: emailEdit.recipient_email || '',
+          subject: emailEdit.subject,
+          body: emailEdit.body,
+        }),
+      })
       setEmailEdit(null)
       await refresh()
       flash('Draft updated. Previous approval (if any) was invalidated.')
@@ -347,7 +418,7 @@ function App() {
 
   const approveEmail = async (e) => {
     try {
-      await request(`/api/emails/${e.id}/approve`, { method: 'POST' }, apiToken)
+      await apiCall(`/api/emails/${e.id}/approve`, { method: 'POST' })
       await refresh()
       flash(`Draft #${e.id} v${e.version} approved.`)
     } catch (err) {
@@ -359,7 +430,7 @@ function App() {
     if (!window.confirm(`Dispatch approved email #${e.id} v${e.version} (${sysSettings?.smtp_configured ? 'SMTP send' : 'Export .eml'})?`)) return
     setLoading(true)
     try {
-      const res = await request(`/api/emails/${e.id}/send`, { method: 'POST' }, apiToken)
+      const res = await apiCall(`/api/emails/${e.id}/send`, { method: 'POST' })
       await refresh()
       flash(res.delivery_status === 'SENT' ? `Sent via SMTP to ${res.recipient}.` : `Exported .eml file (not sent externally).`)
     } catch (err) {
@@ -373,11 +444,7 @@ function App() {
     if (!baseline) return
     setLoading(true)
     try {
-      const updated = await request(
-        '/api/baseline',
-        { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(baseline) },
-        apiToken
-      )
+      const updated = await apiCall('/api/baseline', { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(baseline) })
       setBaseline(updated)
       await refresh()
       flash('Manual baseline timings saved.')
@@ -403,6 +470,64 @@ function App() {
     setMenu(false)
   }
   const vm = dashboard?.value_metrics || {}
+  const dl = (path, filename) => downloadFromApi(path, filename, flash, authToken, apiToken)
+
+  if (!authReady) {
+    return (
+      <div className="auth-shell">
+        <div className="auth-card">
+          <div className="brand-mark"><Sparkles size={20} /></div>
+          <h2>Checking session…</h2>
+        </div>
+      </div>
+    )
+  }
+
+  if (!user) {
+    return (
+      <div className="auth-shell">
+        <form className="auth-card" onSubmit={submitAuth}>
+          <div className="auth-head">
+            <div className="brand-mark"><Sparkles size={20} /></div>
+            <div>
+              <b>PlacementPilot</b>
+              <small>AUTONOMOUS PLACEMENT AUTOPILOT</small>
+            </div>
+          </div>
+          <div className="auth-tabs">
+            <button type="button" className={authMode === 'login' ? 'active' : ''} onClick={() => { setAuthMode('login'); setAuthError('') }}>
+              Sign In
+            </button>
+            <button type="button" className={authMode === 'register' ? 'active' : ''} onClick={() => { setAuthMode('register'); setAuthError('') }}>
+              Create Account
+            </button>
+          </div>
+          <h1>{authMode === 'register' ? 'Create your workspace account' : 'Sign in to PlacementPilot'}</h1>
+          <p className="auth-sub">
+            {authMode === 'register'
+              ? 'Register with PBKDF2-hashed credentials and a revocable server session.'
+              : 'Access your placement inbox, eligibility pipeline, calendar, and email approval center.'}
+          </p>
+          {authError && <div className="safety-banner" style={{ borderColor: '#6d303c', background: '#371d25', color: '#f18a9d', marginBottom: 12 }}><AlertTriangle size={14} /> {authError}</div>}
+          {authMode === 'register' && (
+            <label>Full name
+              <input required minLength={2} value={authForm.name} onChange={(e) => setAuthForm({ ...authForm, name: e.target.value })} placeholder="Alex Kumar" />
+            </label>
+          )}
+          <label>Email address
+            <input required type="email" value={authForm.email} onChange={(e) => setAuthForm({ ...authForm, email: e.target.value })} placeholder="alex@college.edu" />
+          </label>
+          <label>Password {authMode === 'register' && <small>(min 8 characters)</small>}
+            <input required type="password" minLength={authMode === 'register' ? 8 : 1} value={authForm.password} onChange={(e) => setAuthForm({ ...authForm, password: e.target.value })} placeholder="••••••••" />
+          </label>
+          <button className="primary" style={{ width: '100%', marginTop: 6 }} disabled={loading} type="submit">
+            <Lock size={15} /> {loading ? 'Please wait…' : authMode === 'register' ? 'Create Account & Enter' : 'Sign In'}
+          </button>
+        </form>
+        {toast && <div className="toast"><AlertTriangle size={16} />{toast}</div>}
+      </div>
+    )
+  }
 
   return (
     <div className="shell">
@@ -448,6 +573,16 @@ function App() {
             <b>Explicit approval boundary</b>
             <p>Tools enforce risk tiers. External email dispatch requires version-bound approval.</p>
           </div>
+          <div className="profile-mini">
+            <div className="avatar">{(user?.name || 'S')[0].toUpperCase()}</div>
+            <div style={{ minWidth: 0 }}>
+              <b style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{user?.name}</b>
+              <small style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', display: 'block' }}>{user?.email}</small>
+            </div>
+            <button onClick={signOut} title="Sign out">
+              <LogOut size={16} />
+            </button>
+          </div>
         </div>
       </aside>
       {menu && <div className="scrim" onClick={() => setMenu(false)} />}
@@ -467,7 +602,10 @@ function App() {
             <button className="icon-button" onClick={() => go('Reminders & Calendar')} title="Reminders">
               <Bell size={18} />
             </button>
-            <div className="avatar">{profile?.degree ? 'S' : '?'}</div>
+            <button className="secondary small" onClick={signOut} title="Sign out">
+              <LogOut size={13} /> Sign out
+            </button>
+            <div className="avatar" title={user?.email}>{(user?.name || 'S')[0].toUpperCase()}</div>
           </div>
         </header>
 
@@ -526,10 +664,10 @@ function App() {
                     <p>Measured runtime and artifacts produced by the coordinator (never fabricated).</p>
                   </div>
                   <div className="action-cluster">
-                    <button className="secondary small" onClick={() => downloadFromApi('/api/tracker/export.csv', 'placement_tracker.csv', flash)}>
+                    <button className="secondary small" onClick={() => dl('/api/tracker/export.csv', 'placement_tracker.csv')}>
                       <Download size={14} /> CSV Tracker
                     </button>
-                    <button className="secondary small" onClick={() => downloadFromApi('/api/calendar/feed.ics', 'placementpilot-deadlines.ics', flash)}>
+                    <button className="secondary small" onClick={() => dl('/api/calendar/feed.ics', 'placementpilot-deadlines.ics')}>
                       <CalendarDays size={14} /> Calendar Feed (.ics)
                     </button>
                   </div>
@@ -743,7 +881,7 @@ function App() {
                     <option>All</option>
                     {['New', 'Eligible', 'Applied', 'Assessment Pending', 'Interview', 'Selected', 'Rejected', 'Deadline Missed'].map((x) => <option key={x}>{x}</option>)}
                   </select>
-                  <button className="secondary" onClick={() => downloadFromApi('/api/tracker/export.csv', 'placement_tracker.csv', flash)}><Download size={15} /> CSV</button>
+                  <button className="secondary" onClick={() => dl('/api/tracker/export.csv', 'placement_tracker.csv')}><Download size={15} /> CSV</button>
                   <button className="secondary" onClick={refresh}><RefreshCw size={15} /> Refresh</button>
                 </div>
                 <div className="table-wrap">
@@ -856,7 +994,7 @@ function App() {
               <div className="reminder-banner">
                 <CalendarDays size={20} />
                 <div><b>Combined Calendar Feed</b><p>Export all Eligible & Verify deadlines into Google Calendar, Outlook, or Apple Calendar.</p></div>
-                <button className="secondary small" onClick={() => downloadFromApi('/api/calendar/feed.ics', 'placementpilot-deadlines.ics', flash)}><Download size={14} /> Full Feed (.ics)</button>
+                <button className="secondary small" onClick={() => dl('/api/calendar/feed.ics', 'placementpilot-deadlines.ics')}><Download size={14} /> Full Feed (.ics)</button>
               </div>
               <section className="panel">
                 <div className="panel-head"><div><h2>Scheduled Reminders</h2></div><span className="count-label">{reminders.length} total</span></div>
@@ -867,7 +1005,7 @@ function App() {
                     <div className="reminder-date">{r.remind_on}</div>
                     <span className={`status-pill ${r.completed ? 'success' : 'warning'}`}>{r.completed ? 'Completed' : 'Pending'}</span>
                     {!r.completed && <button className="secondary small" onClick={() => completeReminder(r.id)}><CheckCircle2 size={14} /> Done</button>}
-                    {r.deadline && <button className="secondary small" onClick={() => downloadFromApi(`/api/opportunities/${r.opportunity_id}/calendar`, `placement-${r.opportunity_id}.ics`, flash)}><Download size={14} /> .ics</button>}
+                    {r.deadline && <button className="secondary small" onClick={() => dl(`/api/opportunities/${r.opportunity_id}/calendar`, `placement-${r.opportunity_id}.ics`)}><Download size={14} /> .ics</button>}
                   </div>
                 )) : <Empty icon={CalendarDays} title="No reminders" body="Process an Eligible or Verify notice with a deadline." />}
               </section>
@@ -909,7 +1047,7 @@ function App() {
                       </button>
                     )}
                     {e.delivery_status === 'EXPORTED' && (
-                      <button className="secondary" onClick={() => downloadFromApi(`/api/emails/${e.id}/eml`, `draft-${e.id}.eml`, flash)}>
+                      <button className="secondary" onClick={() => dl(`/api/emails/${e.id}/eml`, `draft-${e.id}.eml`)}>
                         <Download size={15} /> Download .eml
                       </button>
                     )}

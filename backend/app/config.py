@@ -15,6 +15,8 @@ class Settings(BaseSettings):
     reminder_days: str = "7,3,1"
     inbox_watch_seconds: int = 10
     data_dir: str = "./data"
+    require_auth: bool = True
+    session_ttl_hours: int = 24
     api_auth_token: str = ""
     rate_limit_per_minute: int = 120
     manual_baseline_minutes: float = 8.0

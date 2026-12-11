@@ -26,8 +26,10 @@ All incoming placement notices (uploaded files, pasted text, inbox files, IMAP e
    - `move_inbox_file` resolves paths and verifies `inbox_root` containment before moving files into `archive/`.
 6. **Prompt-Injection Detection (`security.py`):**
    - `scan_untrusted_text` flags instruction-override, prompt-probe, exfiltration, and script/SQL payload patterns in `WorkflowRun.safety_flags`.
-7. **API Authentication, Rate Limiting & CORS (`security.py`, `main.py`):**
-   - When `API_AUTH_TOKEN` is configured, mutating/sensitive endpoints require `X-API-Key` or `Authorization: Bearer`.
-   - Sliding-window rate limiter guards intake endpoints (`RATE_LIMIT_PER_MINUTE`).
+7. **User Authentication, API Tokens, Rate Limiting & CORS (`security.py`, `main.py`, `models.py`):**
+   - Persistent `User` accounts store salted PBKDF2-HMAC-SHA256 password hashes (`310,000` iterations, constant-time verification).
+   - Login and registration issue revocable server-side `UserSession` Bearer tokens (`POST /api/auth/register`, `POST /api/auth/login`, `GET /api/auth/me`, `POST /api/auth/logout`). Signing out revokes the token hash in SQLite immediately.
+   - All workspace, tracker, calendar, memory, email, and autopilot endpoints require an authenticated session (or `API_AUTH_TOKEN` via `X-API-Key` for headless scripts) when `REQUIRE_AUTH=true`.
+   - Sliding-window rate limiter guards auth and intake endpoints (`RATE_LIMIT_PER_MINUTE`).
    - CORS restricts origins explicitly without wildcard `*` credentials.
    - Secrets (`GROQ_API_KEY`, `LLM_API_KEY`, `SMTP_PASSWORD`, `IMAP_PASSWORD`, `API_AUTH_TOKEN`) never leave the backend.
